@@ -1,0 +1,9 @@
+{
+  "id": "inkline",
+  "name": "行间 · Inkline",
+  "version": "0.1.0",
+  "minAppVersion": "1.13.1",
+  "description": "实时预览中隐藏格式标记，轻点文字或区块，直接用浮动工具条编辑。",
+  "author": "Leoray",
+  "isDesktopOnly": false
+}

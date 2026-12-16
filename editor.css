@@ -1,0 +1,115 @@
+/* Decorations and feedback must not consume extra line height when selected. */
+.inkline-on .inkline-picked {
+  outline: 1px solid var(--interactive-accent, #9270ee);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.inkline-on .inkline-bold {
+  font-weight: var(--bold-weight, 700);
+}
+.inkline-on .inkline-italic {
+  font-style: italic;
+}
+.inkline-on .inkline-strike {
+  text-decoration: line-through;
+}
+.inkline-on .inkline-underline {
+  text-decoration: underline;
+}
+.inkline-on .inkline-highlight {
+  background-color: var(--text-highlight-bg);
+  background-color: color-mix(in srgb, var(--inkline-hue, var(--text-highlight-bg)) 70%, transparent);
+  border-radius: 2px;
+}
+.inkline-on :is(.inkline-wiki, .inkline-link, .inkline-url) {
+  color: var(--link-color);
+  cursor: pointer;
+  text-underline-offset: 0.16em;
+}
+.inkline-on :is(.inkline-link, .inkline-wiki, .inkline-url) :is(.external-link, .internal-link) {
+  cursor: pointer;
+}
+.inkline-on .inkline-hint {
+  color: var(--text-accent);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  user-select: none;
+  -webkit-user-select: none;
+  line-height: 1.15;
+}
+.inkline-on .inkline-hint svg {
+  width: 1em;
+  height: 1em;
+}
+.inkline-on .inkline-hint:is(.inkline-blockId, .inkline-comment, .inkline-foot, .inkline-footInline) {
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: var(--background-modifier-hover);
+  vertical-align: super;
+  font-size: 0.75em;
+}
+.inkline-on .inkline-hint:is(.inkline-task, .inkline-list) {
+  margin-inline-end: 0.42em;
+  justify-content: center;
+  min-width: 0.8em;
+}
+.inkline-on .inkline-quote {
+  height: 1.25em;
+  border-left: 2px solid var(--blockquote-border-color);
+  margin-right: 0.35em;
+}
+.inkline-on .inkline-rule {
+  width: 100%;
+  height: 1px;
+  background-color: var(--background-modifier-border);
+}
+.inkline-on .inkline-hint.inkline-fence {
+  gap: 5px;
+  font-size: 0.82em;
+  color: var(--text-muted);
+}
+.inkline-on .inkline-rendered {
+  max-width: 100%;
+  cursor: pointer;
+}
+.inkline-on .inkline-rendered.inkline-block {
+  display: block;
+}
+.inkline-on .inkline-rendered :is(p, table, .callout) {
+  margin-block: 0;
+}
+.inkline-on .inkline-rendered:not(.inkline-block) p {
+  display: inline;
+}
+.inkline-on .inkline-rendered img {
+  max-width: 100%;
+}
+.inkline-on .inkline-tag {
+  cursor: pointer;
+}
+/* Keep one language label. The vault's SiYuan header already has its own
+   copy control. Without it, retain the native copy button and our label. */
+.inkline-on .siyuan-code-header + .HyperMD-codeblock-begin :is(.inkline-fence, .code-block-flair) {
+  display: none;
+}
+.inkline-on .HyperMD-codeblock-begin:has(.code-block-flair) .inkline-fence {
+  display: none;
+}
+.inkline-on .inkline-hint.inkline-link {
+  display: inline-block;
+  max-width: min(24ch, 80%);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.inkline-on .inkline-hint.inkline-html {
+  font-size: 0.78em;
+  color: var(--text-muted);
+}
+.inkline-pop .inkline-cell-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}

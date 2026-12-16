@@ -1,0 +1,297 @@
+/* A fixed overlay in the active window, outside CodeMirror's scrolling content. */
+.inkline-pop {
+  --inkline-safe-top: env(safe-area-inset-top, 0px);
+  --inkline-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --inkline-safe-left: env(safe-area-inset-left, 0px);
+  --inkline-safe-right: env(safe-area-inset-right, 0px);
+  --inkline-paper: var(--background-primary, #fff);
+  --inkline-edge: var(--background-modifier-border, #e6e5eb);
+  --inkline-accent: #6743c5;
+  --inkline-wash: #ece7ff;
+  --inkline-danger: #b73f49;
+  --inkline-shadow: #21194b21;
+  --inkline-hit: 32px;
+  position: fixed;
+  z-index: var(--layer-popover, 30);
+  box-sizing: border-box;
+  max-width: var(--inkline-width);
+  max-height: var(--inkline-height);
+  color: var(--text-normal, #24252a);
+  background: var(--inkline-paper);
+  border: 1px solid var(--inkline-edge);
+  border-radius: 12px;
+  font: 14px/1.45 var(--font-interface, system-ui);
+  box-shadow:
+    0 10px 30px var(--inkline-shadow),
+    0 2px 5px #0001;
+  text-align: start;
+  -webkit-app-region: no-drag;
+}
+
+.theme-dark .inkline-pop {
+  --inkline-paper: var(--background-primary-alt, #2c2c32);
+  --inkline-accent: #bca4ff;
+  --inkline-wash: #453861;
+  --inkline-danger: #ff939a;
+  --inkline-shadow: #0005;
+}
+
+.inkline-pop[hidden] {
+  display: none;
+}
+.inkline-pop.inkline-mobile {
+  --inkline-hit: 44px;
+}
+.inkline-pop.inkline-above::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  bottom: -6px;
+  left: var(--inkline-arrow);
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  border: solid var(--inkline-edge);
+  border-width: 0 1px 1px 0;
+  background: var(--inkline-paper);
+}
+
+/* Scope resets to our controls. Preview content retains the host theme. */
+.inkline-pop :is(.inkline-tool, .inkline-save, .inkline-close, .inkline-cancel) {
+  --icon-size: 17px;
+  --icon-stroke: 1.8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: var(--inkline-hit);
+  min-height: var(--inkline-hit);
+  min-width: var(--inkline-hit);
+  max-width: 100%;
+  padding: 0 7px;
+  border: none;
+  border-radius: 7px;
+  font: 550 13px/1.4 var(--font-interface, system-ui);
+  white-space: nowrap;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.inkline-pop :is(.inkline-tool, .inkline-close) svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.inkline-pop .inkline-tool {
+  position: relative;
+}
+.inkline-pop .inkline-tool[aria-pressed='true'] {
+  color: var(--inkline-accent);
+  background-color: var(--inkline-wash);
+}
+.inkline-pop .inkline-tool.inkline-danger {
+  color: var(--inkline-danger);
+}
+.inkline-pop .inkline-label {
+  max-width: min(14em, 31vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inkline-pop.inkline-bar {
+  width: max-content;
+}
+.inkline-pop .inkline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px;
+  max-height: calc(var(--inkline-height) - 2px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.inkline-pop .inkline-sep {
+  width: 1px;
+  height: 20px;
+  margin-inline: 4px;
+  background: var(--inkline-edge);
+}
+.inkline-pop .inkline-swatch {
+  --icon-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  color: #24252a;
+  box-shadow: inset 0 0 0 1px #8883;
+}
+.inkline-pop .inkline-ink {
+  position: absolute;
+  bottom: calc((var(--inkline-hit) - 26px) / 2);
+  width: 15px;
+  height: 3px;
+  border-radius: 4px;
+}
+
+.inkline-shade {
+  position: fixed;
+  z-index: var(--layer-popover, 30);
+  inset: 0;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+.inkline-shade.inkline-dim {
+  background: #17151e36;
+}
+.inkline-pop.inkline-card {
+  display: flex;
+  flex-direction: column;
+  width: 328px;
+  padding: 12px 16px 16px;
+  overflow-wrap: anywhere;
+}
+.inkline-pop .inkline-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 650;
+}
+.inkline-pop .inkline-close {
+  flex-shrink: 0;
+  margin-inline-end: -7px;
+  color: var(--text-muted, #72727f);
+}
+
+/* Only fields scroll. Save and Cancel remain reachable above the mobile keyboard. */
+.inkline-pop .inkline-fields {
+  min-height: 0;
+  margin: 0 -5px;
+  padding: 0 5px 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
+}
+.inkline-pop :is(.inkline-field, .inkline-help) {
+  display: block;
+  margin-top: 9px;
+  color: var(--text-muted, #53545d);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.inkline-pop.inkline-card .inkline-input {
+  display: block;
+  box-sizing: border-box;
+  margin: 4px 0 0;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  min-height: 36px;
+  color: var(--text-normal);
+  background-color: var(--background-primary);
+  border: 1px solid var(--inkline-edge);
+  border-radius: 7px;
+  padding: 7px 9px;
+  box-shadow: none;
+  font: 14px/1.5 var(--font-interface, system-ui);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.inkline-pop.inkline-card select.inkline-input {
+  appearance: auto;
+  padding-inline-end: 20px;
+}
+.inkline-pop.inkline-card textarea.inkline-input {
+  min-height: 76px;
+  resize: vertical;
+}
+.inkline-pop :is(.inkline-input:focus, button:focus-visible) {
+  outline: 2px solid var(--inkline-accent);
+  outline-offset: 1px;
+}
+.inkline-pop .inkline-preview:not(:empty) {
+  overflow: auto;
+  margin-top: 10px;
+  padding: 9px;
+  border-radius: 7px;
+  background: var(--background-secondary, #f6f6f8);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.inkline-pop .inkline-error:not(:empty) {
+  color: var(--inkline-danger);
+  margin-top: 8px;
+  font-size: 13px;
+  overflow: auto;
+  max-height: 5em;
+}
+.inkline-pop .inkline-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+}
+.inkline-pop .inkline-actions button {
+  padding: 0 12px;
+}
+.inkline-pop .inkline-actions .inkline-save {
+  background: var(--inkline-accent);
+  color: var(--inkline-paper);
+}
+.inkline-pop .inkline-actions .inkline-save.inkline-danger {
+  background: var(--inkline-danger);
+}
+.inkline-pop button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.inkline-pop button:enabled:active {
+  filter: brightness(0.9);
+}
+@media (hover: hover) {
+  .inkline-pop :is(.inkline-tool, .inkline-close, .inkline-cancel):enabled:hover {
+    background: var(--background-modifier-hover, #8882);
+  }
+  .inkline-pop .inkline-save:enabled:hover {
+    filter: brightness(1.09);
+  }
+}
+
+.inkline-pop.inkline-sheet {
+  width: var(--inkline-width);
+  padding: 10px calc(17px + var(--inkline-safe-right)) calc(14px + var(--inkline-safe-bottom))
+    calc(17px + var(--inkline-safe-left));
+  border-radius: 20px 20px 0 0;
+  border: 0;
+}
+.inkline-pop.inkline-sheet .inkline-input {
+  font-size: 16px;
+  padding: 9px 11px;
+}
+.inkline-pop.inkline-sheet button {
+  font-size: 15px;
+}
+/* Keep a full-height touch target when the seven main tools share a narrow phone. */
+.inkline-pop.inkline-mobile .inkline-tool {
+  min-width: clamp(37px, 11.8vw, 44px);
+}
+.inkline-pop.inkline-mobile .inkline-swatch {
+  width: 26px;
+  height: 26px;
+}
+.inkline-pop.inkline-mobile .inkline-tool.inkline-color {
+  min-width: clamp(33px, 10vw, 44px);
+  padding: 0 2px;
+}
