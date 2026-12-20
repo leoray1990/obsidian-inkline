@@ -1,9 +1,9 @@
 {
   "id": "inkline",
   "name": "行间 · Inkline",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "minAppVersion": "1.13.1",
-  "description": "在实时预览中轻点编辑样式，支持图文混排、章节多标签、任务时间线和可编辑思维导图。",
+  "description": "在实时预览中轻点编辑样式，支持同级标题分栏、图文混排、章节多标签、任务时间线和可编辑思维导图。",
   "author": "Leoray",
   "isDesktopOnly": false
 }

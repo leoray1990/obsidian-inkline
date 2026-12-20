@@ -25,6 +25,6 @@ if (licenses.length)
   await writeFile('main.js', (await readFile('main.js', 'utf8')) + '\n/*\n' + licenses.join('\n') + '\n*/\n');
 await writeFile(
   'styles.css',
-  (await Promise.all(['editor.css', 'popup.css', 'layout.css', 'section.css', 'section-fields.css', 'mind.css']
+  (await Promise.all(['editor.css', 'popup.css', 'layout.css', 'section.css', 'section-fields.css', 'mind.css', 'columns.css', 'column-entry.css']
     .map((file) => readFile(file, 'utf8')))).join('\n'),
 );

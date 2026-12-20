@@ -15,7 +15,9 @@ import { parseDocument, type ParsedDocument } from './parser';
 import { groups, type Group } from './layout-model';
 import { photoLines, PhotoWidths, widthsChanged } from './layout-view';
 import { sectionsChanged, type SectionStore } from './section-state';
-import { sectionRanges } from './section-widget';
+import { resizedSection, sectionRanges } from './section-widget';
+import { columnWidthsChanged } from './column-actions';
+import { headingGrips } from './column-entry';
 
 export type Snapshot = ParsedDocument & { source: string; photos: Group[] };
 const cache = new WeakMap<Text, Snapshot>();
@@ -135,7 +137,7 @@ function active(token: Token, state: EditorState) {
 function withinLine(state: EditorState, t: Token) {
   return state.doc.lineAt(t.from).from === t.from && state.doc.lineAt(t.to).to === t.to;
 }
-type Layer = { marks: DecorationSet; atomic: DecorationSet; watch: Token[]; key: string; panels: Span[]; path: string };
+type Layer = { marks: DecorationSet; atomic: DecorationSet; watch: Token[]; key: string; panels: Range<Decoration>[]; path: string };
 function focusKey(state: EditorState, watch: Token[]) {
   return watch
     .filter((t) => active(t, state))
@@ -156,6 +158,7 @@ function buildLayer(state: EditorState, app: App, widths: PhotoWidths, sections:
     !panels.some(r => g.from < r.to && g.to > r.from)), widths, path);
   marks.push(...panels);
   atomic.push(...panels);
+  const grip = !state.readOnly && state.facet(EditorView.editable) ? headingGrips(marks) : null;
   const cover = (s: Span, widget?: WidgetType, block = false) => {
     if (s.to <= s.from) return;
     const range = Decoration.replace({ widget, block, inclusive: false }).range(s.from, s.to);
@@ -170,6 +173,7 @@ function buildLayer(state: EditorState, app: App, widths: PhotoWidths, sections:
     while (index < panels.length && panels[index].to <= t.from) index++;
     if (index < panels.length && t.to > panels[index].from) continue;
     const kind = t.kind;
+    if (kind === 'heading') grip?.(t);
     if (kind === 'frontmatter' || kind === 'list' || kind === 'task') continue;
     if (kind === 'table' || kind === 'image' || kind === 'embed') {
       // The table owns the whole range, including its nested cells. Obsidian
@@ -274,6 +278,19 @@ export function display(app: App, isOn: () => boolean, widths: PhotoWidths, sect
           tr.effects.some(e => e.is(widthsChanged) || e.is(sectionsChanged)))
         return compute(tr.state, tr);
       if (tr.selection && focusKey(tr.state, value.watch) !== value.key) return compute(tr.state);
+      for (const effect of tr.effects) if (effect.is(columnWidthsChanged)) {
+        // A divider changes one block decoration. Leave the rest of a long
+        // note, its images, and all Markdown and outline caches untouched.
+        const { from, cuts } = effect.value;
+        const old = value.panels.find(r => r.from === from);
+        const next = old && resizedSection(old, cuts);
+        if (!old || !next) return compute(tr.state);
+        const replace = (set: DecorationSet) => set.update({
+          filterFrom: old.from, filterTo: old.to, filter: (_f, _t, d) => d !== old.value, add: [next],
+        });
+        return { ...value, marks: replace(value.marks), atomic: replace(value.atomic),
+          panels: value.panels.map(p => p === old ? next : p) };
+      }
       return value;
     },
     provide: (f) => [

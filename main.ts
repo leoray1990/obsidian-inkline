@@ -11,6 +11,10 @@ import { bindLinkTaps } from './link-tap';
 import { belongsToHost, tableRoot, pinnedCell, selectedCells } from './native';
 import { photoTools, type PhotoResult } from './layout-tools';
 import { photoDrag, PhotoWidths, pictureNodes } from './layout-view';
+import { columnRequests, discardLayoutHistory, historyTools, layoutHistory, recordLayout,
+  showColumnMenu, type ColumnRequest } from './column-actions';
+import { gripDrag, gripSelector } from './column-entry';
+import { columnOptions } from './column-model';
 
 type Point = { x: number; y: number };
 type Found = {
@@ -152,6 +156,7 @@ class Interaction {
   private touched = 0;
   private dragged = false;
   private photoMove?: ReturnType<typeof photoDrag>;
+  private endHeadingDrag?: () => void;
   private tableTimer = 0;
   private tableHandle?: Point;
   private resetLinkTap: () => void;
@@ -262,6 +267,7 @@ class Interaction {
     this.photoMove = undefined;
   }
   destroy() {
+    this.endHeadingDrag?.();
     this.clearPhotoMove();
     this.closed = true;
     this.hide();
@@ -269,6 +275,9 @@ class Interaction {
   }
   update(v: ViewUpdate) {
     if (v.docChanged || !this.owner.on || !live(v.state)) {
+      discardLayoutHistory(v.view);
+      this.endHeadingDrag?.();
+      this.endHeadingDrag = undefined;
       this.clearPhotoMove();
       this.resetLinkTap();
       // Entering a cell can reformat table padding. Close the stale menu but
@@ -344,6 +353,16 @@ class Interaction {
     this.press = undefined;
     this.tableHandle = undefined;
     this.dragged = false;
+    const grip = (e.target as Element).closest<HTMLElement>(gripSelector);
+    if (grip && this.ready && e.isPrimary && e.button === 0 && this.view.contentDOM.contains(grip)) {
+      this.endHeadingDrag?.();
+      const { doc } = this.view.state, path = sourcePath(this.view.state);
+      this.endHeadingDrag = gripDrag(this.view, grip, e,
+        () => columnOptions(read(doc), Number(grip.dataset.heading))
+          .filter(o => !Platform.isMobile || o.members.length === 2),
+        request => { if (path === sourcePath(this.view.state)) this.arrange(request); });
+      return;
+    }
     if (belongsToHost(this.view, e.target)) {
       if ((e.target as Element).closest('.table-col-drag-handle,.table-row-drag-handle'))
         this.tableHandle = { x: e.clientX, y: e.clientY };
@@ -394,6 +413,14 @@ class Interaction {
     const press = this.press;
     this.press = undefined;
     if (!this.ready || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const grip = (e.target as Element).closest<HTMLElement>(gripSelector);
+    if (grip && this.view.contentDOM.contains(grip)) {
+      avoidDefault(e);
+      if (grip.dataset.suppress && e.detail) return;
+      const item = sectionAt(read(this.view.state.doc), Number(grip.dataset.heading), false, true);
+      if (item) this.columnMenu(item, grip);
+      return;
+    }
     if (this.dragged || belongsToHost(this.view, e.target)) return;
     if (Date.now() - this.touched < 450 && (!press || press.touch)) {
       if (press?.found?.lock) avoidDefault(e);
@@ -408,11 +435,62 @@ class Interaction {
     if (!this.ready) return;
     this.present(found, y);
   }
+  private arrange(request: ColumnRequest) {
+    if (!this.ready || (Platform.isMobile && request.count === 3)) return;
+    const v = this.view, store = this.owner.sections, path = sourcePath(v.state);
+    const { start, count, cuts } = request;
+    this.hide();
+    if (!recordLayout(v, store, path, () => store.chooseColumns(path, read(v.state.doc), start, count, cuts))) {
+      new Notice('请选择相邻且同级的标题。');
+      return;
+    }
+    v.dispatch({ effects: sectionsChanged.of(null), selection: { anchor: start.from }, userEvent: 'select.inkline' });
+  }
+
+  private columnMenu(item: Section, grip?: HTMLElement) {
+    const v = this.view, { doc } = v.state, path = sourcePath(v.state);
+    if (grip) {
+      this.hide();
+      const popup = this.popup = new Popup(grip.ownerDocument,
+        () => grip.isConnected ? grip.getBoundingClientRect() : null,
+        () => { if (this.popup === popup) this.popup = undefined; }, v.scrollDOM);
+    }
+    if (this.popup && !showColumnMenu(this.popup, read(doc), item, Platform.isMobile, request => {
+      if (request && v.state.doc === doc && path === sourcePath(v.state)) this.arrange(request);
+    }, undefined, historyTools(v, this.owner.sections, path, this.popup)))
+      new Notice('需要两个相邻、同级且有文字的标题。');
+  }
+
+  columnCommand(action: 'pair' | 'triple' | 'undo' | 'redo', checking: boolean) {
+    if (!this.ready) return false;
+    const v = this.view, s = v.state;
+    if (action === 'undo' || action === 'redo') {
+      if (!checking) this.hide();
+      return layoutHistory(v, this.owner.sections, sourcePath(s), action === 'redo', checking);
+    }
+    if (action === 'triple' && Platform.isMobile) return false;
+    const data = read(s.doc);
+    const item = sectionAt(data, s.selection.main.head, false);
+    if (!item) return false;
+    const options = columnRequests(data, item, Platform.isMobile, true)
+      .filter(o => o.option.members.length === (action === 'triple' ? 3 : 2));
+    const chosen = options.find(o => o.option.start.from === item.from) ?? options[0];
+    if (!chosen) return false;
+    if (!checking) this.arrange({ start: chosen.option.start, count: action === 'triple' ? 3 : 2 });
+    return true;
+  }
+
   private switchView(item: Section, mode: Mode | 'plain') {
     if (!this.ready) return;
     const v = this.view;
     this.hide();
-    this.owner.sections.choose(sourcePath(v.state), item, mode);
+    const path = sourcePath(v.state);
+    if ('columns' in item && item.columns && mode === 'plain') {
+      recordLayout(v, this.owner.sections, path, () => {
+        this.owner.sections.choose(path, item, mode);
+        return true;
+      });
+    } else this.owner.sections.choose(path, item, mode);
     v.dispatch({ effects: sectionsChanged.of(null), selection: { anchor: item.from },
       userEvent: 'select.inkline' });
   }
@@ -424,7 +502,7 @@ class Interaction {
     const { state } = this.view, data = read(state.doc);
     const pos = state.selection.main.head;
     if (mode === 'plain') {
-      const panels = this.owner.sections.panels(sourcePath(state), data);
+      const panels = this.owner.sections.panels(sourcePath(state), data, undefined, undefined, Platform.isMobile);
       const item = panels.reverse().find(p => p.from <= pos && p.to >= pos);
       if (!item) return false;
       if (!checking) this.switchView(item, 'plain');
@@ -574,6 +652,12 @@ class Interaction {
             if (item.run) return [option('time', '时间线', 'clock')];
             const row = [option('map', '思维导图', 'network')];
             if (direct(item.title!).length) row.unshift(option('tabs', '多标签', 'panels-top-left'));
+            if (columnRequests(data, item, Platform.isMobile, true).length) row.unshift({
+              label: '标题分栏', text: '分栏', icon: 'columns-2',
+              run: () => {
+                if (this.popup === pop && v.state.doc === doc && sourcePath(v.state) === path) this.columnMenu(item);
+              },
+            });
             return row;
           },
           photo: (t, more) => {
@@ -667,6 +751,18 @@ export default class Inkline extends Plugin {
       ),
     ]);
     this.addCommand({ id: 'toggle', name: '开启或暂停行间', callback: () => this.toggle() });
+    for (const [mode, id, name] of [
+      ['pair', 'section-columns', '同级标题排成两栏'],
+      ['triple', 'section-columns-3', '同级标题排成三栏'],
+      ['undo', 'column-undo', '撤销标题分栏调整'],
+      ['redo', 'column-redo', '重做标题分栏调整'],
+    ] as const) {
+      if (mode === 'triple' && Platform.isMobile) continue;
+      this.addCommand({ id, name, editorCheckCallback: (checking, editor) => {
+        const v = (editor as Editor & { cm?: EditorView }).cm;
+        return v?.plugin?.(interactions)?.columnCommand(mode, checking) ?? false;
+      } });
+    }
     for (const [mode, name] of [
       ['tabs', '将当前章节显示为多标签'], ['map', '将当前章节显示为思维导图'],
       ['time', '将当前列表显示为时间线'], ['plain', '恢复当前区域的原文视图'],

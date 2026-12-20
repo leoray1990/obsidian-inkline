@@ -1,6 +1,6 @@
 import { type Range, type EditorState, type Transaction } from '@codemirror/state';
 import { Decoration, WidgetType, type EditorView } from '@codemirror/view';
-import { type App, editorInfoField, Notice, setIcon } from 'obsidian';
+import { type App, editorInfoField, Notice, Platform, setIcon } from 'obsidian';
 import type { Snapshot } from './display';
 import { type Span, type Edit, names } from './model';
 import { bodyText, tableData, update } from './edits';
@@ -11,6 +11,10 @@ import { direct, sectionsChanged, type Mode, type Panel, type SectionStore } fro
 import { visibleText, fieldChange } from './section-text';
 import { drawTabs, drawTimeline } from './section-controls';
 import { drawMind } from './mind-view';
+import { drawColumns, syncColumnWidths, type ColumnUI } from './column-view';
+import { columnWidthsChanged, historyTools, recordLayout, showColumnMenu, type ColumnRequest } from './column-actions';
+import { sectionIndex } from './section-index';
+import { styleField } from './column-text';
 
 const mounted = new WeakMap<HTMLElement, Controls>();
 
@@ -21,7 +25,7 @@ export function sectionRanges(
   previous?: Snapshot, transaction?: Transaction,
 ) {
   const ranges: Range<Decoration>[] = [];
-  for (const panel of store.panels(path, data, previous, transaction)) {
+  for (const panel of store.panels(path, data, previous, transaction, Platform.isMobile)) {
     const widget = new SectionWidget(app, store, path, panel, data);
     const replace = (from: number, to: number, w?: WidgetType) => {
       // Cover whole lines, including their boundary decorations. Otherwise
@@ -37,6 +41,16 @@ export function sectionRanges(
     } else replace(panel.from, panel.to, widget);
   }
   return ranges.sort((a, b) => a.from - b.from);
+}
+
+/** Same Markdown and block extent, only the grid tracks have changed.
+ * The editor reuses the mounted widget as well as the inline decoration set. */
+export function resizedSection(range: Range<Decoration>, cuts: number[]) {
+  const old = range.value.spec.widget;
+  if (!(old instanceof SectionWidget) || !old.panel.columns) return;
+  const panel = { ...old.panel, columns: { ...old.panel.columns, cuts } };
+  const widget = new SectionWidget(old.app, old.store, old.path, panel, old.data);
+  return Decoration.replace({ block: true, widget, inclusive: true }).range(range.from, range.to);
 }
 
 class Tail extends WidgetType {
@@ -60,6 +74,8 @@ class SectionWidget extends WidgetType {
     const a = this.panel, b = other.panel;
     if (this.path !== other.path || a.from !== b.from || a.to !== b.to ||
         a.key !== b.key || a.mode !== b.mode || a.index !== b.index || a.separator !== b.separator) return false;
+    if (a.columns && (a.columns.extra?.from !== b.columns?.extra?.from ||
+        a.columns.cuts.join() !== b.columns?.cuts.join() || this.data !== other.data)) return false;
     return this.data === other.data ||
       this.data.source.slice(a.from, a.to) === other.data.source.slice(b.from, b.to);
   }
@@ -67,7 +83,8 @@ class SectionWidget extends WidgetType {
   updateDOM(root: HTMLElement) {
     // Saving a timeline field on blur may change offsets while the user has
     // already pressed another tab. Retain the real pressed button until click.
-    return mounted.get(root)?.rebindTabs(this) ?? false;
+    const ui = mounted.get(root);
+    return !!ui && (ui.rebindColumns(this) || ui.rebindTabs(this));
   }
 
   toDOM(view: EditorView) {
@@ -86,13 +103,20 @@ class SectionWidget extends WidgetType {
   }
 }
 
-class Controls implements SectionUI {
+class Controls implements SectionUI, ColumnUI {
   get source() { return this.widget.data.source; }
+  get tokens() { return this.widget.data.tokens; }
+  get mobile() { return Platform.isMobile; }
+  get canTriple() {
+    const p = this.panel.columns;
+    return !this.mobile && !!p && (p.members.length === 3 || !!p.extra);
+  }
   readonly separator = this.widget.panel.separator;
   readonly folded = this.widget.panel.folded;
   readonly page = this.widget.panel.page;
   private get panel() { return this.widget.panel; }
-  private readonly children = this.panel.title ? direct(this.panel.title) : [];
+  private readonly children = this.panel.title && !this.panel.columns ? direct(this.panel.title) : [];
+  private mountedDoc = this.view.state.doc;
   readonly canTab = this.children.length > 0;
   private readonly doc = this.root.ownerDocument;
   private readonly win = this.doc.defaultView!;
@@ -104,6 +128,19 @@ class Controls implements SectionUI {
   private composing = false;
 
   constructor(public widget: SectionWidget, readonly view: EditorView, readonly root: HTMLElement) {}
+
+  rebindColumns(next: SectionWidget) {
+    const a = this.panel, b = next.panel;
+    if (this.closed || !a.columns || !b.columns || a.key !== b.key || a.from !== b.from ||
+        a.to !== b.to || a.columns.members.length !== b.columns.members.length ||
+        this.widget.path !== next.path || !!a.columns.extra !== !!b.columns.extra ||
+        (this.widget.data !== next.data &&
+          this.source.slice(a.from, a.to) !== next.data.source.slice(b.from, b.to))) return false;
+    this.widget = next;
+    this.mountedDoc = this.view.state.doc;
+    if (a.columns.cuts.join() !== b.columns.cuts.join()) syncColumnWidths(this.root, b.columns.cuts);
+    return true;
+  }
 
   rebindTabs(next: SectionWidget) {
     const a = this.panel, b = next.panel;
@@ -138,7 +175,8 @@ class Controls implements SectionUI {
       if (this.doc.hidden) this.save();
     }, { signal: this.abort.signal });
     const p = this.panel;
-    if (p.mode === 'tabs') this.dispose = drawTabs(this.root, p.title!, this.children[p.index], this) || undefined;
+    if (p.columns) this.dispose = drawColumns(this.root, p.columns, this);
+    else if (p.mode === 'tabs') this.dispose = drawTabs(this.root, p.title!, this.children[p.index], this) || undefined;
     else if (p.mode === 'time') drawTimeline(this.root, p.run!, this);
     else this.dispose = drawMind(this.root, p.title!, this);
   }
@@ -161,7 +199,7 @@ class Controls implements SectionUI {
     const path = state.field(editorInfoField, false)?.file?.path || '';
     if (this.closed || !this.root.isConnected || state.readOnly || path !== this.widget.path) return false;
     const { from, to } = this.panel;
-    return state.doc.sliceString(from, to) === this.source.slice(from, to);
+    return state.doc === this.mountedDoc || state.doc.sliceString(from, to) === this.source.slice(from, to);
   }
 
   popup(anchor?: HTMLElement) {
@@ -169,7 +207,56 @@ class Controls implements SectionUI {
     return this.dialog = new Popup(this.doc, () =>
       anchor?.getBoundingClientRect() ?? this.root.querySelector('.inkline-split')?.getBoundingClientRect() ??
         this.root.getBoundingClientRect(),
-      () => { this.dialog = undefined; });
+      () => {
+        this.dialog = undefined;
+        if (this.panel.columns && this.drafts.size) this.win.queueMicrotask(() => {
+          // A dismissed menu can have taken focus away from the last field.
+          // Allow its synchronous action to merge those edits before saving.
+          if (!this.closed && !this.dialog && !this.root.contains(this.doc.activeElement)) this.save();
+        });
+      });
+  }
+
+  headingMenu(button: HTMLElement, node: Branch) {
+    if (!this.valid()) return;
+    const { data } = this.widget;
+    const item = sectionIndex(data).from.get(node.from);
+    if (!item) return;
+    const popup = this.popup(button);
+    showColumnMenu(popup, data, item, this.mobile, request => this.setColumns(request), this.panel.columns,
+      this.drafts.size ? [] : historyTools(this.view, this.widget.store, this.widget.path, popup));
+  }
+
+  layout(index: number, count: 1 | 2 | 3, cuts?: number[]) {
+    const plan = this.panel.columns;
+    if (!plan || (count === 3 && !this.canTriple)) return;
+    if (count === 1) return this.setColumns(null);
+    const first = count === 3 && plan.extra && plan.extra.from < plan.members[0].from
+      ? plan.extra : plan.members[index];
+    const start = first && sectionIndex(this.widget.data).from.get(first.from);
+    if (start) this.setColumns({ start, count, cuts });
+  }
+
+  private setColumns(request: ColumnRequest | null) {
+    if (this.composing || !this.valid()) return;
+    this.dialog?.close();
+    const { view, panel, widget: { store, path, data } } = this;
+    const change = () => {
+      if (request) return store.chooseColumns(path, data, request.start, request.count, request.cuts);
+      store.choose(path, panel, 'plain');
+      return true;
+    };
+    if (this.drafts.size) {
+      this.apply([], undefined, 0, undefined, this.separator, change);
+      return;
+    }
+    if (!recordLayout(view, store, path, change)) return;
+    if (request?.cuts && request.count === panel.columns?.members.length && request.start.from === panel.from) {
+      view.dispatch({ effects: columnWidthsChanged.of({ from: panel.from, cuts: request.cuts }) });
+    } else {
+      view.dispatch({ effects: sectionsChanged.of(null), selection: { anchor: request?.start.from ?? panel.from },
+        userEvent: 'select.inkline' });
+    }
   }
 
   label(span: Span) {
@@ -184,8 +271,8 @@ class Controls implements SectionUI {
     el.setAttribute('role', 'textbox');
     el.dataset.hint = label;
     el.spellcheck = false;
-    const value = this.label(span);
-    el.textContent = value;
+    const value = this.panel.columns ? styleField(el, this.source, this.tokens, span) : this.label(span);
+    if (!this.panel.columns) el.textContent = value;
     const dirty = () => {
       if (el.textContent === value) this.drafts.delete(el);
       else this.drafts.set(el, span);
@@ -211,7 +298,10 @@ class Controls implements SectionUI {
       }
       if (e.key === 'Escape' || e.key === 'Enter' || ((e.metaKey || e.ctrlKey) && e.key === 's')) {
         e.preventDefault();
-        if (e.key === 'Escape') el.textContent = value;
+        if (e.key === 'Escape') {
+          if (this.panel.columns) styleField(el, this.source, this.tokens, span);
+          else el.textContent = value;
+        }
         dirty();
         el.blur();
         // A background pop-out can change activeElement without dispatching
@@ -308,14 +398,15 @@ class Controls implements SectionUI {
 
   /** A field edit, a checkbox toggle or inserting a child produces a single
    * undoable change set. Keep a whole gesture on one immutable snapshot. */
-  private apply(extra: Edit[], mode?: Mode | 'plain', index = 0, go?: number, separator = this.separator) {
+  private apply(extra: Edit[], mode?: Mode | 'plain', index = 0, go?: number, separator = this.separator,
+    configure?: () => boolean) {
     if (!this.valid()) return false;
     const { panel, widget, view } = this;
     const edits: Edit[] = [];
     try {
       for (const [el, span] of this.drafts) {
         const text = el.textContent ?? '';
-        const t = widget.data.tokens.find(t => t.start === span.from && t.end === span.to &&
+        const t = !panel.columns && widget.data.tokens.find(t => t.start === span.from && t.end === span.to &&
           (t.kind === 'image' || t.kind === 'embed'));
         if (t) edits.push(...update(this.source, widget.data.tokens, t, 'edit', { text }));
         else edits.push(...fieldChange(this.source, widget.data.tokens, span, text));
@@ -323,6 +414,7 @@ class Controls implements SectionUI {
       edits.push(...extra);
       edits.sort((a, b) => a.from - b.from || a.to - b.to);
       const changes = view.state.changes(edits);
+      if (configure && !configure()) throw Error('标题范围已变化，请重新选择。');
       if (mode) widget.store.choose(widget.path, panel, mode, index, separator);
       this.drafts.clear();
       const anchor = go ?? panel.from;
@@ -337,7 +429,10 @@ class Controls implements SectionUI {
       return true;
     } catch (e) {
       new Notice(e instanceof Error ? e.message : '请重新选择该节点。');
-      for (const [el, span] of this.drafts) el.textContent = this.label(span);
+      for (const [el, span] of this.drafts) {
+        if (this.panel.columns) styleField(el, this.source, this.tokens, span);
+        else el.textContent = this.label(span);
+      }
       this.drafts.clear();
       return false;
     }

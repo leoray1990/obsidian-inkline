@@ -122,12 +122,13 @@ export function outline(source: string, tokens: Token[], parsed?: Grammar): Outl
       if (parent.limit !== undefined ? from < parent.limit : indent > parent.indent) break;
       parents.pop()!.node.to = previous;
     }
-    const parent = parents[parents.length - 1]?.node;
+    const parent = parents.length ? parents[parents.length - 1].node : undefined;
     // An empty ATX heading has no editable token but still ends the
     // preceding section. Do not claim its children for the preceding tab.
+    // Closing hashes can also be the only content, e.g. "##  ###".
     const emptyHeading = !parent && !first && source[start] === '#' &&
-      end - start <= 6 && /^#+$/.test(source.slice(start, end));
-    if (emptyHeading) closeSection(end - start);
+      /^(#{1,6})(?:[ \t]+#+)?$/.exec(source.slice(start, end));
+    if (emptyHeading) closeSection(emptyHeading[1].length);
     let node: Branch;
     if (first?.kind === 'heading' && !parent) {
       const level = first.level!;

@@ -1,0 +1,94 @@
+/* A floated grip stays out of the editable line's vertical metrics.
+   The resting target leaves the native folding arrow and list gutter alone. */
+.inkline-on .cm-line button.inkline-heading-grip {
+  --icon-size: 17px;
+  --icon-stroke: 2.5px;
+  float: right;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: inherit;
+  line-height: inherit;
+  width: 27px;
+  height: 1lh;
+  max-height: 32px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 7px;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.inkline-on .inkline-heading-grip svg { pointer-events: none; }
+/* Grow the hit area without making an H5/H6 line taller than its text. */
+.inkline-on .cm-line .inkline-heading-grip::before {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc(50% - 15px)) 0;
+}
+@media (hover:hover) and (pointer:fine) {
+  .inkline-on .cm-line:not(:hover):not(:focus-within):not(.cm-active)
+    .inkline-heading-grip:not(:focus) { opacity: 0; }
+}
+@media (pointer:coarse) {
+  .inkline-on .cm-line button.inkline-heading-grip { width: 44px; max-height: 44px; }
+  .inkline-on .cm-line .inkline-heading-grip::before { inset-block: min(0px, calc(50% - 22px)); }
+}
+.inkline-on .cm-line button.inkline-heading-grip:is(:hover, :focus-visible, :active),
+.inkline-on .cm-line.inkline-drop-heading {
+  color: var(--text-accent);
+  border-radius: 6px;
+  background-color: var(--background-modifier-hover);
+}
+.inkline-on .cm-line.inkline-drop-heading {
+  outline: 1px dashed var(--interactive-accent);
+  outline-offset: -1px;
+}
+.inkline-pop.inkline-menu .inkline-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  min-width: min(186px, var(--inkline-width));
+  max-width: min(330px, var(--inkline-width));
+}
+.inkline-pop.inkline-menu .inkline-menu-title {
+  color: var(--text-muted);
+  padding: 4px 10px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.inkline-pop.inkline-menu .inkline-tool {
+  justify-content: start;
+  padding: 0 10px;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 450;
+}
+.inkline-pop.inkline-menu .inkline-label {
+  max-width: none;
+  min-width: 0;
+}
+.inkline-pop .inkline-menu-check {
+  display: inline-flex;
+  margin-inline-start: auto;
+}
+.inkline-view-columns .inkline-field-text :is(.inkline-link, .inkline-wiki, .inkline-url) {
+  text-decoration: underline;
+  cursor: text;
+}
+.inkline-view-columns .inkline-field-text .inkline-code {
+  font: 0.9em var(--font-monospace, monospace);
+  background: var(--code-background);
+  color: var(--code-normal);
+  border-radius: 3px;
+}

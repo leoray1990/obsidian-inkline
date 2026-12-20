@@ -203,7 +203,7 @@ export class Popup {
     }
   }
 
-  tools(buttons: (Tool | null)[]): void {
+  tools(buttons: (Tool | null)[], menuTitle?: string): void {
     if (this.closed || this.saving) return;
     this.clearAccessory();
     this.shade?.remove();
@@ -211,10 +211,21 @@ export class Popup {
     this.root.replaceChildren();
     this.root.onkeydown = null;
     this.root.className = 'inkline-pop inkline-bar';
-    this.root.setAttribute('role', 'toolbar');
-    this.root.setAttribute('aria-label', '格式工具');
+    this.root.setAttribute('role', menuTitle ? 'group' : 'toolbar');
+    this.root.setAttribute('aria-label', menuTitle || '格式工具');
     this.root.removeAttribute('aria-modal');
     const row = child(this.root, 'div', 'inkline-row');
+    if (menuTitle) {
+      this.root.classList.add('inkline-menu');
+      child(row, 'div', 'inkline-menu-title', menuTitle).title = menuTitle;
+      this.root.onkeydown = e => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        const options = Array.from(row.querySelectorAll('button'));
+        const i = options.indexOf(this.doc.activeElement as HTMLButtonElement);
+        options[(i + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus();
+      };
+    }
     for (const tool of buttons) {
       if (!tool) {
         child(row, 'span', 'inkline-sep').setAttribute('role', 'separator');
@@ -231,10 +242,12 @@ export class Popup {
         mark.style.backgroundColor = tool.color;
         if (tool.active && !tool.icon) setIcon(mark, 'check');
       }
-      if (tool.text || !el.hasChildNodes()) child(el, 'span', 'inkline-label', tool.text || tool.label);
+      if (menuTitle || tool.text || !el.hasChildNodes()) child(el, 'span', 'inkline-label', tool.text || tool.label);
+      if (menuTitle && tool.active) setIcon(child(el, 'span', 'inkline-menu-check'), 'check');
     }
     this.root.hidden = false;
     this.place();
+    if (menuTitle) row.querySelector('button')?.focus({ preventScroll: true });
   }
 
   form(

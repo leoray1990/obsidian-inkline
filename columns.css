@@ -1,0 +1,280 @@
+/* The active section is already an inline-size container. React to the
+   editor pane, not the window, with no per-column resize observers. */
+.inkline-view-columns .inkline-mode-row {
+  padding-bottom: 14px;
+}
+.inkline-section .inkline-column-grid {
+  --inkline-gutter: clamp(11px, 2.1cqw, 23px);
+  position: relative;
+  display: grid;
+  margin-inline: calc(-1 * var(--inkline-gutter));
+  min-width: 0;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.inkline-column-grid .inkline-column {
+  position: relative;
+  min-width: 0;
+  padding-inline: var(--inkline-gutter);
+}
+.inkline-column .inkline-column-title {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 32px;
+  margin-bottom: 12px;
+  font-size: 1.21em;
+  line-height: 1.44;
+  letter-spacing: .01em;
+  font-weight: 680;
+}
+.inkline-column-title > .inkline-field-text {
+  flex: 1;
+}
+.inkline-column button.inkline-column-grip {
+  --icon-size: 20px;
+  --icon-stroke: 2.8px;
+  margin-inline-end: -5px;
+  height: 32px;
+  min-width: 28px;
+  padding: 0;
+  flex: none;
+  color: var(--inkline-soft);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.inkline-column .inkline-column-grip:is([aria-expanded=true],.inkline-column-dragging) {
+  cursor: grabbing;
+  color: var(--inkline-accent);
+  background: var(--inkline-wash);
+}
+.inkline-column-target::after {
+  content: '';
+  position: absolute;
+  inset: -5px 4px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--inkline-accent);
+  background: color-mix(in srgb, var(--inkline-accent) 10%, transparent);
+  pointer-events: none;
+}
+.inkline-column .inkline-column-body,
+.inkline-column .inkline-column-image,
+.inkline-column .inkline-column-block {
+  margin: 0 0 .72em;
+  line-height: 1.77;
+}
+.inkline-column .inkline-column-body > .inkline-field-text {
+  display: block;
+}
+.inkline-column .inkline-column-subhead {
+  margin: 1em 0 .35em;
+  font-weight: 650;
+  line-height: 1.5;
+}
+.inkline-column .inkline-column-media {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+.inkline-column .inkline-column-media > * {
+  flex: 1 1 29%;
+  min-width: 0;
+}
+.inkline-column .inkline-column-media .inkline-field-text {
+  flex-basis: 54%;
+}
+.inkline-column .inkline-column-image img,
+.inkline-column .inkline-column-media img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 9px;
+  object-fit: contain;
+}
+.inkline-column .inkline-column-list,
+.inkline-column .inkline-column-task {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  min-width: 0;
+  padding-block: 3px;
+}
+.inkline-column-list > .inkline-field-text,
+.inkline-column-task > .inkline-field-text {
+  flex: 1;
+}
+.inkline-column .inkline-column-mark,
+.inkline-column .inkline-column-task button.inkline-node-check {
+  min-width: 20px;
+  width: auto;
+  height: 1.65em;
+  font: inherit;
+  color: var(--inkline-soft);
+  text-align: center;
+}
+.inkline-column .inkline-column-task button.inkline-node-check[aria-pressed=true] {
+  color: var(--inkline-accent);
+}
+.inkline-column-done .inkline-field-text:not(:focus) {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  color: var(--inkline-soft);
+}
+
+/* Only the guide moves during drag. Even in a very long section the handle
+   remains within reach from the top, and feedback tracks the pointer. */
+.inkline-column-grid button.inkline-column-divider {
+  --inkline-thumb: clamp(16px, var(--inkline-thumb-y, min(50%, 13em)), 100% - 16px);
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(2 * var(--inkline-gutter));
+  margin-inline-start: calc(-1 * var(--inkline-gutter));
+  min-height: 0;
+  padding: 0;
+  cursor: col-resize;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  isolation: isolate;
+  z-index: 1;
+  color: var(--inkline-edge);
+  border-radius: 3px;
+}
+.inkline-column-grid .inkline-column-divider::before {
+  position: absolute;
+  content: '';
+  inset-block: 0;
+  width: 1px;
+  background: currentColor;
+}
+.inkline-column-grid .inkline-column-divider span {
+  position: absolute;
+  top: var(--inkline-thumb);
+  transform: translateY(-50%);
+  height: 29px;
+  width: 5px;
+  background: color-mix(in srgb, var(--inkline-accent) 60%, var(--inkline-edge));
+  border-radius: 5px;
+  box-shadow: 0 0 0 3px var(--inkline-paper);
+}
+.inkline-column-grid button.inkline-column-divider:is(:hover,:focus-visible,[aria-expanded=true],.inkline-column-dragging) {
+  color: var(--inkline-accent);
+  background: transparent;
+}
+.inkline-column-grid .inkline-column-divider:is(:hover,:focus-visible,[aria-expanded=true],.inkline-column-dragging) span {
+  background: var(--inkline-accent);
+}
+.inkline-column-grid button.inkline-column-divider.inkline-column-dragging {
+  z-index: 2;
+  will-change: transform;
+}
+.inkline-column-grid .inkline-column-divider.inkline-column-dragging::before {
+  width: 2px;
+}
+.inkline-column-divider output {
+  display: none;
+}
+.inkline-column-divider.inkline-column-dragging output {
+  display: block;
+  position: absolute;
+  top: calc(var(--inkline-thumb) - 52px);
+  width: max-content;
+  max-width: none;
+  border-radius: 7px;
+  padding: 5px 10px;
+  color: var(--inkline-paper);
+  background: var(--inkline-accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  pointer-events: none;
+}
+.inkline-pop.inkline-column-presets {
+  font-variant-numeric: tabular-nums;
+}
+@container ink-section (max-width: 620px) {
+  .inkline-column .inkline-column-title {
+    font-size: 1.13em;
+    margin-bottom: 8px;
+  }
+  .inkline-column .inkline-column-body {
+    line-height: 1.65;
+  }
+}
+@container ink-section (max-width: 470px) {
+  .inkline-view-columns .inkline-column-modes {
+    width: 100%;
+  }
+  .inkline-view-columns .inkline-column-modes .inkline-choice {
+    flex: auto;
+  }
+  .inkline-column .inkline-column-list,
+  .inkline-column .inkline-column-task {
+    gap: 3px;
+  }
+}
+/* Keep the saved ratios across split-pane resizing. The third desktop
+   heading spans the next row without changing the stored layout. */
+@container ink-section (max-width: 465px) {
+  .inkline-section .inkline-column-grid[data-count="3"] {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 18px;
+  }
+  .inkline-column-grid[data-count="3"] > .inkline-column {
+    box-sizing: border-box;
+    flex: none;
+    width: 50%;
+  }
+  .inkline-column-grid[data-count="3"] > .inkline-column:nth-child(3) {
+    width: 100%;
+    border-top: 1px solid var(--inkline-edge);
+    padding-top: 14px;
+  }
+  .inkline-column-grid[data-count="3"] button.inkline-column-divider {
+    display: none;
+  }
+}
+@container ink-section (max-width: 235px) {
+  .inkline-section .inkline-column-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .inkline-column-grid button.inkline-column-divider {
+    display: none;
+  }
+  .inkline-column-grid[data-count="3"] > .inkline-column {
+    width: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .inkline-column .inkline-column-title button.inkline-column-grip {
+    min-width: 44px;
+    min-height: 44px;
+    margin-inline-end: -8px;
+  }
+  .inkline-column-grid .inkline-column-divider::after {
+    content: '';
+    position: absolute;
+    width: 44px;
+    top: calc(var(--inkline-thumb) - 22px);
+    height: 44px;
+  }
+  .inkline-column .inkline-column-task button.inkline-node-check {
+    min-width: 44px;
+    min-height: 44px;
+    margin-inline: -8px -5px;
+  }
+  .inkline-column .inkline-column-task {
+    align-items: center;
+    padding-block: 0;
+  }
+  .inkline-column .inkline-field-text {
+    font-size: max(1em, 16px);
+  }
+}
