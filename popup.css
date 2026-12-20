@@ -216,6 +216,27 @@
   min-height: 76px;
   resize: vertical;
 }
+/* Long destinations and captions wrap without adding a newline to the note.
+   The viewport limits on .inkline-pop still apply in narrow pop-out windows. */
+.inkline-pop.inkline-wide:not(.inkline-sheet) {
+  width: clamp(580px, calc(var(--inkline-width) * 0.5), 760px);
+  padding: 14px 20px 18px;
+}
+.inkline-pop.inkline-wide .inkline-field {
+  font-size: 13px;
+}
+.inkline-pop.inkline-wide .inkline-input {
+  min-height: 44px;
+  font-size: 15px;
+  padding: 9px 11px;
+}
+.inkline-pop.inkline-card textarea.inkline-wrapped {
+  field-sizing: content;
+  min-height: 68px;
+  max-height: clamp(68px, calc(var(--inkline-height) * 0.24), 180px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .inkline-pop :is(.inkline-input:focus, button:focus-visible) {
   outline: 2px solid var(--inkline-accent);
   outline-offset: 1px;
@@ -294,4 +315,244 @@
 .inkline-pop.inkline-mobile .inkline-tool.inkline-color {
   min-width: clamp(33px, 10vw, 44px);
   padding: 0 2px;
+}
+
+/* Keep the destination and the first matching note in reach above a phone keyboard. */
+.inkline-pop.inkline-card .inkline-link-fields textarea.inkline-wrapped {
+  min-height: 46px;
+}
+.inkline-pop .inkline-target-kind {
+  float: right;
+  color: var(--inkline-accent);
+  font-weight: 600;
+}
+.inkline-pop .inkline-notes:not([hidden]) {
+  margin-top: 6px;
+  border: 1px solid var(--inkline-edge);
+  border-radius: 8px;
+  max-height: clamp(88px, calc(var(--inkline-height) * 0.27), 220px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.inkline-pop .inkline-notes button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: max(38px, var(--inkline-hit));
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 4px 11px;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.inkline-pop .inkline-notes :is(strong, span) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inkline-pop .inkline-notes strong {
+  font-weight: 550;
+}
+.inkline-pop .inkline-notes span {
+  max-width: 47%;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.inkline-pop .inkline-notes button[aria-selected=true] {
+  background: var(--inkline-wash);
+  color: var(--inkline-accent);
+}
+@media (hover: hover) {
+  .inkline-pop .inkline-notes button:hover {
+    background: var(--inkline-wash);
+  }
+}
+
+/* The language chooser scrolls inside the form, including above a soft keyboard. */
+.inkline-pop.inkline-code-card:not(.inkline-sheet) {
+  width: clamp(760px, calc(var(--inkline-width) * 0.72), 1040px);
+}
+.inkline-pop .inkline-language {
+  position: relative;
+  margin-top: 9px;
+}
+.inkline-pop .inkline-language .inkline-field {
+  margin: 0;
+}
+.inkline-pop.inkline-card .inkline-language .inkline-input {
+  padding-right: 44px;
+}
+.inkline-pop .inkline-language-toggle {
+  position: absolute;
+  top: 23.5px;
+  right: 0;
+  height: 44px;
+  width: 40px;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+/* On a phone the language and its short label fit on a single row, leaving
+   the code area more room above the keyboard. */
+.inkline-pop.inkline-code-card.inkline-sheet .inkline-language .inkline-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+.inkline-pop.inkline-code-card.inkline-sheet .inkline-language .inkline-input {
+  margin-top: 0;
+}
+.inkline-pop.inkline-code-card.inkline-sheet .inkline-language-toggle {
+  top: 0;
+}
+.inkline-pop .inkline-language-toggle::after {
+  content: '';
+  display: block;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.inkline-pop .inkline-languages {
+  position: relative;
+  box-sizing: border-box;
+  max-height: clamp(60px, calc(var(--inkline-height) * 0.25), 158px);
+  margin-top: 5px;
+  padding: 3px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--inkline-edge);
+  border-radius: 7px;
+}
+.inkline-pop .inkline-languages [role='option'] {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  min-height: var(--inkline-hit);
+  font-family: var(--font-monospace, monospace);
+  font-size: 14px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.inkline-pop .inkline-languages [aria-selected='true'] {
+  color: var(--inkline-accent);
+  background: var(--inkline-wash);
+}
+@media (hover: hover) {
+  .inkline-pop .inkline-languages [role='option']:hover {
+    background: var(--background-modifier-hover);
+  }
+}
+
+/* Use exactly the same line grid for the editable and painted layers.
+   Keep textarea selection, scrollbars, and caret on top of the tokens. */
+.inkline-pop .inkline-code-surface {
+  position: relative;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 1px solid var(--inkline-edge);
+  border-radius: 7px;
+  background: var(--code-background, var(--background-secondary));
+}
+.inkline-pop .inkline-code-surface:focus-within {
+  outline: 2px solid var(--inkline-accent);
+  outline-offset: 1px;
+}
+.inkline-pop.inkline-card .inkline-code-surface :is(.inkline-code-mirror, textarea.inkline-input) {
+  box-sizing: border-box;
+  display: block;
+  margin: 0;
+  padding: 10px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--code-normal, var(--text-normal));
+  font: 14px/1.55 var(--font-monospace, monospace);
+  font-variant-ligatures: none;
+  letter-spacing: normal;
+  white-space: pre;
+  tab-size: 4;
+  text-align: left;
+  direction: ltr;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.inkline-pop.inkline-card .inkline-code-surface textarea.inkline-input {
+  position: relative;
+  resize: vertical;
+  /* Reserve space for language and actions even when the soft keyboard opens. */
+  height: clamp(100px, min(var(--inkline-height) * 0.64, var(--inkline-height) - 236px), 760px);
+  overflow: auto;
+  caret-color: var(--text-normal, currentColor);
+}
+.inkline-pop.inkline-sheet .inkline-code-surface textarea.inkline-input {
+  height: clamp(
+    100px,
+    min(var(--inkline-height) * 0.68, var(--inkline-height) - 218px - var(--inkline-safe-bottom)),
+    760px
+  );
+}
+.inkline-pop .inkline-code-mirror {
+  pointer-events: none;
+  user-select: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: none;
+}
+.inkline-pop.inkline-card .inkline-syntax textarea.inkline-input {
+  -webkit-text-fill-color: transparent;
+}
+.inkline-pop.inkline-sheet .inkline-code-surface :is(.inkline-code-mirror, textarea.inkline-input) {
+  font-size: 16px;
+}
+.inkline-pop .inkline-code-mirror :is([data-token='comment'], [data-token='prolog']) {
+  color: var(--code-comment, #748093);
+}
+.inkline-pop .inkline-code-mirror :is([data-token='keyword'], [data-token='tag'], [data-token='atrule']) {
+  color: var(--code-keyword, var(--inkline-accent));
+}
+.inkline-pop
+  .inkline-code-mirror
+  :is([data-token='string'], [data-token='attr-value'], [data-token='regex']) {
+  color: var(--code-string, #158456);
+}
+.inkline-pop
+  .inkline-code-mirror
+  :is([data-token='number'], [data-token='boolean'], [data-token='constant']) {
+  color: var(--code-value, #c05a2e);
+}
+.inkline-pop
+  .inkline-code-mirror
+  :is([data-token='function'], [data-token='class-name'], [data-token='builtin']) {
+  color: var(--code-function, #347acf);
+}
+.inkline-pop
+  .inkline-code-mirror
+  :is([data-token='property'], [data-token='attr-name'], [data-token='variable']) {
+  color: var(--code-property, #c54c78);
+}
+.inkline-pop .inkline-code-mirror [data-token='operator'] {
+  color: var(--code-operator);
+}
+.inkline-pop .inkline-code-mirror [data-token='punctuation'] {
+  color: var(--code-punctuation);
+}
+@media (forced-colors: active) {
+  .inkline-pop.inkline-card .inkline-syntax textarea.inkline-input {
+    -webkit-text-fill-color: initial;
+  }
+  .inkline-pop .inkline-code-mirror {
+    display: none;
+  }
 }

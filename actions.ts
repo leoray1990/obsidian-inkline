@@ -1,8 +1,9 @@
 import { App, finishRenderMath, loadMermaid, Notice, Platform, renderMath } from 'obsidian';
 import { Edit, Kind, looks, names, Span, Token, blocks } from './model';
-import { addLink, bodyText, calloutText, format, tableData, update } from './edits';
+import { addLink, batchTable, bodyText, calloutText, format, tableData, update } from './edits';
 import { Snapshot, colors, linkKinds } from './display';
 import { Popup, Tool, Field } from './popup';
+import { NotePicker } from './note-picker';
 import { parse } from './parser';
 import { ChangeSet } from '@codemirror/state';
 
@@ -14,6 +15,9 @@ export interface Target extends Snapshot {
   range: Span;
   hit: Token[];
   cell?: { row: number; col: number };
+  cells?: import('./model').Cell[];
+  photo?: (t: Token, more: () => void) => boolean;
+  views?: (token: Token) => Tool[];
   commit: (edits: Edit[], retain?: boolean) => void;
   win: Window;
 }
@@ -102,15 +106,15 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
     let r = range;
     if (!chosen && style) r = { from: style.start, to: style.end };
     const value = source.slice(r.from, r.to);
+    const picker = new NotePicker(c.app, c.path);
     pop.form(
       '添加链接',
       [
-        input('text', '显示文字', value),
-        input('target', '网址或笔记位置', '', 'text', true),
-        options('kind', '链接类型', '普通链接', ['普通链接', '双链']),
+        input('text', '显示文字', value, 'wrap'),
+        { ...input('target', '链接目标', '', 'wrap', true), placeholder: '输入笔记名、路径或网址' },
       ],
-      (v) =>
-        c.commit(addLink(source, r, { text: v.text, target: v.target, wiki: v.kind === '双链' ? '1' : '' })),
+      (v) => c.commit(addLink(source, r, picker.values(v.target, v.text))),
+      { setup: body => picker.mount(body) },
     );
   }
   function appearance() {
@@ -176,9 +180,9 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
     const shown = bodyText(source, t);
     const fields: Field[] = [];
     if (t.kind !== 'url')
-      fields.push(input('text', wiki ? '显示名称' : embed ? '图片说明' : '显示文字', shown));
+      fields.push(input('text', wiki ? '显示名称' : embed ? '图片说明' : '显示文字', shown, 'wrap'));
     fields.push(
-      input('target', wiki ? '笔记或附件位置' : embed ? '图片来源' : '链接地址', target, 'text', true),
+      input('target', wiki ? '笔记或附件位置' : embed ? '图片来源' : '链接地址', target, 'wrap', true),
     );
     if (embed && !pdf) fields.push(input('size', '显示尺寸（宽或宽x高）', t.size || ''));
     if (pdf) fields.push(input('page', 'PDF 页码', target.match(/(?:#|&)page=(\d+)/)?.[1] || '', 'number'));
@@ -197,34 +201,64 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
         if (v.size === (t.size || '')) delete v.size;
         doEdit(t, 'edit', v);
       },
-      { hint: wiki ? '修改显示名称不会重命名目标文件。' : undefined },
+      {
+        hint: wiki ? '修改显示名称不会重命名目标文件。' : undefined,
+        setup: t.kind === 'wiki' ? body => { new NotePicker(c.app, c.path).mount(body, true); } : undefined,
+      },
     );
   }
   function table(t: Token) {
     const values = tableData(source, t);
-    if (!c.cell || values[c.cell.row]?.[c.cell.col] === undefined) {
+    const cells = c.cells;
+    const cell = cells?.[0] ?? c.cell;
+    if (!cell || values[cell.row]?.[cell.col] === undefined) {
+      pop.tools([word('请选择具体单元格', () => pop.close())]);
+      return;
+    }
+    const { row, col } = cell;
+    const back = button('返回', 'chevron-left', () => table(t));
+    if (cells && cells.length > 1) {
+      // Keep native drag selection intact. Alignment affects entire columns,
+      // clearing is deliberately limited to the selected cells.
+      if (cells.some(({ row, col }) => values[row]?.[col] === undefined)) throw Error('请重新选择表格区域。');
+      const cols = new Set(cells.map((cell) => cell.col)).size;
+      // Show structural actions only when the whole row or column is selected.
+      // A partial drag must never imply that adjacent cells can be removed.
+      const axis = cols === 1 && cells.length === values.length
+        ? '列'
+        : cells.length === values[0].length && cells.every((p) => p.row === cells[0].row)
+          ? '行'
+          : undefined;
+      const align = (op: 'left' | 'center' | 'right') => c.commit(batchTable(source, t, cells, op));
+      const text = cells
+        .map(({ row, col }, i) => (i === 0 ? '' : cells[i - 1].row === row ? '\t' : '\n') + values[row][col])
+        .join('');
       pop.tools([
-        word('请选择具体单元格', () => pop.close()),
+        copy(text),
+        null,
+        button('整列左对齐（' + cols + ' 列）', 'align-left', () => align('left')),
+        button('整列居中（' + cols + ' 列）', 'align-center', () => align('center')),
+        button('整列右对齐（' + cols + ' 列）', 'align-right', () => align('right')),
+        ...(axis ? [word(axis, () => arrange(axis))] : []),
+        null,
         button(
-          '转文本',
-          'remove-formatting',
+          '清空 ' + cells.length + ' 格',
+          'eraser',
           () =>
             confirm(
-              '表格转为文本？',
-              '保留所有单元格，列之间用制表符分隔。',
-              () => doEdit(t, 'plain'),
-              '转为文本',
+              '清空选中的 ' + cells.length + ' 个单元格？',
+              '保留表格的行列和其他内容。',
+              () => c.commit(batchTable(source, t, cells, 'clear')),
+              '清空',
             ),
           true,
         ),
       ]);
       return;
     }
-    const { row, col } = c.cell;
     function apply(op: string, text?: string) {
       doEdit(t, 'table', { op, row: String(row), col: String(col), ...(text === undefined ? {} : { text }) });
     }
-    const back = button('返回', 'chevron-left', () => table(t));
     function editCell() {
       const field = input('text', '第 ' + (row + 1) + ' 行 · 第 ' + (col + 1) + ' 列', values[row][col]);
       field.inlineStyle = (value, from, to, action) => {
@@ -270,21 +304,9 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
       null,
       word('行', () => arrange('行')),
       word('列', () => arrange('列')),
-      button(
-        '转文本',
-        'remove-formatting',
-        () =>
-          confirm(
-            '表格转为文本？',
-            '保留表头和全部单元格的文字，用制表符分隔各列。',
-            () => doEdit(t, 'plain'),
-            '转为文本',
-          ),
-        !mobile,
-      ),
     ]);
   }
-  function specific(t: Token) {
+  function specific(t: Token, extra = false) {
     const kind = t.kind,
       body = bodyText(source, t),
       name = names[kind];
@@ -323,7 +345,9 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
       return;
     }
     if (kind === 'image' || kind === 'embed') {
+      if (!extra && c.photo?.(t, () => specific(t, true))) return;
       const tools: Button[] = [button('编辑' + name, 'pencil', () => linkPanel(t), true), openBtn];
+      if (extra) tools.unshift(button('返回排版', 'chevron-left', () => specific(t)));
       if (kind === 'image' || /\.(?:png|jpeg|jpg|svg|gif|webp|avif)(?:[?#]|$)/i.test(t.target || '')) {
         tools.push(
           button('调整宽度', 'move-horizontal', () =>
@@ -392,6 +416,7 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
             doEdit(t, 'edit', v);
           },
           {
+            code: true,
             preview: !diagram
               ? undefined
               : (v, el) => {
@@ -422,8 +447,11 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
           lang || '纯文本',
           'code-xml',
           () =>
-            pop.form('代码语言', [input('lang', '语言（留空则取消语言）', lang)], (v) =>
-              doEdit(t, 'edit', v),
+            pop.form(
+              '代码语言',
+              [input('lang', '语言（留空则取消语言）', lang)],
+              (v) => doEdit(t, 'edit', v),
+              { code: true },
             ),
           true,
         ),
@@ -456,6 +484,7 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
       btns(
         word('H' + t.level + ' ▾', levels, true),
         edit('编辑', textEdit),
+        ...(c.views?.(t) ?? []),
         null,
         word('转正文', () =>
           confirm(
@@ -493,6 +522,7 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
         );
       const row: Button[] = [
         button('列表类型', 'list', listType, !mobile),
+        ...(c.views?.(t) ?? []),
         button('减少缩进', 'outdent', () => change('outdent')),
         button('增加缩进', 'indent', () => change('indent')),
         null,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parse } from './parser';
-import { addLink, bodyText, calloutText, format, tableData, update } from './edits';
+import { addLink, batchTable, bodyText, calloutText, format, tableData, update } from './edits';
 import type { Edit, Kind, Span } from './model';
 
 function apply(source: string, edits: Edit[]) {
@@ -233,8 +233,32 @@ test('table edits escape pipes and protect adjacent rows', () => {
     edit(s, 'table', 'table', { op: 'moveLeft', col: '1' }),
     '| y | x |\n| --- | --- |\n| b | [[x\\|label]] |\n| d | c |',
   );
-  assert.equal(edit(s, 'table', 'plain'), 'x\ty\n[[x|label]]\tb\nc\td');
+  assert.throws(() => edit(s, 'table', 'plain'));
   assert.throws(() => edit(s, 'table', 'table', { op: 'up', row: '1' }));
   assert.throws(() => edit(s, 'table', 'table', { op: 'deleteRow', row: '0' }));
   assert.throws(() => edit(s, 'table', 'table', { op: 'deleteRow', row: '9' }));
+});
+
+test('one-column tables allow header edits, handle alignment and moving the selected row', () => {
+  const s = '| 阶段 |\n| --- |\n| 设计 |\n| 开发 |';
+  const cells = [0, 1, 2].map((row) => ({ row, col: 0 }));
+  assert.equal(edit(s, 'table', 'table', { op: 'cell', row: '0', col: '0', text: '进度' }), s.replace('阶段', '进度'));
+  assert.equal(apply(s, batchTable(s, token(s, 'table'), cells, 'center')), s.replace('---', ':---:'));
+  assert.equal(edit(s, 'table', 'table', { op: 'up', row: '2' }), '| 阶段 |\n| --- |\n| 开发 |\n| 设计 |');
+  assert.throws(() => edit(s, 'table', 'table', { op: 'deleteCol', col: '0' }));
+});
+test('table selection preserves unselected cells, escaped pipes and alignment row', () => {
+  const s = '标题\n\n| A | B | C |\n| --- | --- | --- |\n| 甲 | x\\|y | 乙 |\n| 甲 | 乙 | 丙 |\n\n尾';
+  const t = token(s, 'table'),
+    cells = [
+      { row: 1, col: 1 },
+      { row: 2, col: 2 },
+      { row: 2, col: 1 },
+    ];
+  assert.equal(
+    apply(s, batchTable(s, t, cells, 'center')),
+    s.replace('| --- | --- | --- |', '| --- | :---: | :---: |'),
+  );
+  assert.equal(apply(s, batchTable(s, t, cells, 'clear')), s.replace('x\\|y', '').replace('乙 | 丙', ' | '));
+  assert.throws(() => batchTable(s, t, [...cells, { row: 3, col: 2 }], 'clear'));
 });

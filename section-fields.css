@@ -1,0 +1,108 @@
+/* Isolate editing from theme rules for the outer CodeMirror content area. */
+.inkline-on .inkline-section {
+  width: 100%;
+  padding: 0.26em 0 0.66em;
+  cursor: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.inkline-on .inkline-section-tail {
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.inkline-section .inkline-field-text {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0.7em;
+  min-height: 1.3em;
+  color: inherit;
+  font: inherit;
+  border-radius: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  caret-color: currentColor;
+}
+.inkline-section .inkline-field-text:empty::before {
+  content: attr(data-hint);
+  opacity: 0.58;
+  pointer-events: none;
+}
+.inkline-section .inkline-field-text:focus {
+  outline: 1.5px solid var(--inkline-accent);
+  outline-offset: 2px;
+  text-decoration: none;
+}
+.inkline-section button.inkline-node-check {
+  --icon-size: 13px;
+  --icon-stroke: 2.8px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 29px;
+  min-height: 0;
+  background: none;
+  color: var(--mind-tone, var(--inkline-accent));
+  box-shadow: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.inkline-section .inkline-node-check > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  background: var(--inkline-paper);
+  border: 1.4px solid currentColor;
+}
+.inkline-section .inkline-node-check.inkline-round > span {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--inkline-paper);
+}
+.inkline-section .inkline-node-check[aria-pressed=true] > span {
+  background: currentColor;
+}
+.inkline-section .inkline-node-check[aria-pressed=true] svg {
+  color: var(--inkline-paper);
+}
+.inkline-section .inkline-open-block {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2em;
+  height: auto;
+  padding: 4px 8px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 0.9em;
+  color: var(--inkline-soft);
+  background: var(--background-secondary);
+  box-shadow: none;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .inkline-section .inkline-field-text:not(:focus):hover {
+    background: var(--background-modifier-hover);
+  }
+}
+@media (pointer: coarse) {
+  .inkline-section button.inkline-node-check { min-height: 42px; min-width: 34px; }
+  .inkline-section .inkline-field-text:focus { font-size: max(16px, 1em); }
+}

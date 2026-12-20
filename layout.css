@@ -1,0 +1,240 @@
+/* Keep the host's embedded image, resize corner, source positions and editor.
+ * A line with unrendered source or a missing attachment stays a normal line. */
+.inkline-on .cm-line.inkline-photo-line {
+  --inkline-photo-gap: 10px;
+  --inkline-photo-width: var(--inkline-live-lead, var(--inkline-lead, 45%));
+  --inkline-photo-first: var(--inkline-live-pair, var(--inkline-pair, 50%));
+  --inkline-photo-shape: 1.55;
+  --inkline-photo-pad: clamp(14px, 3.5%, 26px);
+  --inkline-photo-radius: 10px;
+}
+.inkline-on .cm-line.inkline-photo-caption {
+  color: var(--text-muted);
+  text-align: center;
+  font-size: 0.87em;
+}
+.inkline-on .cm-line:is(.inkline-wrap-left,.inkline-wrap-right):has(> .image-embed) {
+  position: relative;
+  display: flow-root;
+}
+/* With the right-aligned variant the Markdown image follows the paragraph.
+ * Reserve its shape before the text flows. No duplicate image is rendered. */
+.inkline-on .cm-line.inkline-wrap-right:has(> .image-embed)::before {
+  content: '';
+  display: block;
+  float: right;
+  width: var(--inkline-photo-width);
+  aspect-ratio: var(--inkline-photo-shape);
+  margin: 0 0 4px var(--inkline-photo-pad);
+  pointer-events: none;
+}
+.inkline-on .cm-line.inkline-wrap-left > .image-embed {
+  float: left;
+  margin: 0 var(--inkline-photo-pad) 4px 0;
+}
+.inkline-on .cm-line.inkline-wrap-right > .image-embed {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+}
+.inkline-on .cm-line:is(.inkline-wrap-left,.inkline-wrap-right) > .image-embed {
+  width: var(--inkline-photo-width);
+  aspect-ratio: var(--inkline-photo-shape);
+}
+.inkline-on .cm-line.inkline-gallery:has(> .image-embed ~ .image-embed):not(:has(.mod-empty-attachment, .cm-formatting-image)) {
+  display: grid;
+  grid-template-columns: var(--inkline-grid, repeat(var(--inkline-count), minmax(0, 1fr)));
+  gap: var(--inkline-photo-gap);
+  align-items: center;
+  white-space: normal;
+}
+.inkline-on .cm-line.inkline-gallery.inkline-pair {
+  --inkline-grid: minmax(0, calc(var(--inkline-photo-first) - var(--inkline-photo-gap) / 2)) minmax(0, 1fr);
+}
+.inkline-on .cm-line.inkline-gallery > :is(.cm-widgetBuffer,br) {
+  position: absolute;
+  pointer-events: none;
+}
+.inkline-on .cm-line.inkline-gallery > .image-embed {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  aspect-ratio: var(--inkline-photo-shape);
+}
+.inkline-on .cm-line.inkline-gallery.inkline-pair > .image-embed {
+  aspect-ratio: auto;
+  height: 100%;
+}
+/* Compute a common height for a pair from the full line, so moving the
+ * divider never moves the paragraph below it. */
+.inkline-on .cm-line.inkline-pair:has(> .image-embed ~ .image-embed):not(:has(.mod-empty-attachment, .cm-formatting-image)) {
+  aspect-ratio: 3.16;
+  grid-template-rows: minmax(0, 1fr);
+}
+.inkline-on .cm-line.inkline-photo-line > .image-embed {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--inkline-photo-radius);
+  min-height: 0;
+  vertical-align: top;
+  box-sizing: border-box;
+}
+.inkline-on .cm-line.inkline-photo-line > .image-embed .image-wrapper {
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.inkline-on .cm-line.inkline-photo-line > .image-embed .image-wrapper:not(:has(img[width],img[style*="width"])) {
+  width: 100%;
+  height: 100%;
+}
+.inkline-on .cm-line.inkline-photo-line > .image-embed img {
+  border-radius: var(--inkline-photo-radius);
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.inkline-on .cm-line.inkline-photo-line > .image-embed img:not([width]):not([style*="width"]) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.is-mobile .inkline-on .cm-line.inkline-photo-line {
+  --inkline-photo-shape: 1.05;
+}
+.is-mobile .inkline-on .cm-line.inkline-pair:has(> .image-embed ~ .image-embed):not(:has(.mod-empty-attachment, .cm-formatting-image)) {
+  aspect-ratio: 2.43;
+}
+.inkline-on .inkline-destination {
+  outline: 3px solid var(--interactive-accent);
+  outline-offset: 2px;
+  opacity: 0.7;
+}
+.inkline-on .inkline-lifting {
+  opacity: 0.55;
+}
+.inkline-pop.inkline-photo-bar .inkline-tool {
+  min-height: var(--inkline-hit);
+  padding-inline: 8px;
+}
+.inkline-pop.inkline-photo-bar.inkline-mobile .inkline-row {
+  gap: 0;
+  padding: 3px;
+}
+.inkline-pop.inkline-photo-bar.inkline-mobile .inkline-tool {
+  flex-direction: column;
+  min-width: 42px;
+  padding: 0 4px;
+  font-size: 11px;
+  gap: 2px;
+  height: 48px;
+}
+.inkline-pop.inkline-photo-bar.inkline-mobile .inkline-sep {
+  margin: 0 1px;
+}
+.inkline-pop.inkline-photo-bar :is(.inkline-photo-grip,.inkline-photo-divider) {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  color: var(--text-normal);
+  width: var(--inkline-hit);
+  height: var(--inkline-hit);
+}
+.inkline-pop.inkline-photo-bar :is(.inkline-photo-grip,.inkline-photo-divider)[hidden] {
+  display: none;
+}
+.inkline-pop.inkline-photo-bar .inkline-photo-grip {
+  cursor: grab;
+}
+.inkline-pop.inkline-photo-bar .inkline-photo-grip svg {
+  background: var(--inkline-paper);
+  border-radius: 7px;
+  box-shadow: 0 1px 7px var(--inkline-shadow);
+  width: 27px;
+  height: 27px;
+  padding: 4px;
+  box-sizing: border-box;
+}
+.inkline-pop.inkline-photo-bar .inkline-photo-divider {
+  cursor: ew-resize;
+  height: 50px;
+}
+.inkline-photo-divider::before {
+  content: '';
+  border: 3px solid var(--inkline-paper);
+  background: var(--inkline-accent);
+  width: 6px;
+  height: 32px;
+  border-radius: 9px;
+  box-shadow: 0 1px 7px var(--inkline-shadow);
+  box-sizing: content-box;
+}
+.inkline-photo-divider output {
+  position: absolute;
+  bottom: 100%;
+  font-size: 12px;
+  background: var(--inkline-paper);
+  padding: 5px 10px;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px var(--inkline-shadow);
+}
+.inkline-pop .inkline-order {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  min-height: var(--inkline-hit);
+}
+.inkline-order span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inkline-order .inkline-thumb {
+  width: 56px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.inkline-pop .inkline-ratio {
+  display: block;
+  width: 100%;
+  height: var(--inkline-hit);
+  margin-block: 5px;
+}
+.inkline-pop .inkline-preview-tabs {
+  display: flex;
+  margin: 9px 0;
+  gap: 6px;
+}
+.inkline-pop .inkline-portable {
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.inkline-pop .inkline-portable img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+.inkline-pop .inkline-portable pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 8px;
+  background: var(--background-secondary);
+}

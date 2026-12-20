@@ -1,4 +1,5 @@
-import { Platform, setIcon } from 'obsidian';
+import { Platform, loadPrism, setIcon } from 'obsidian';
+import { enhanceCodePanel } from './code-panel';
 
 export interface Tool {
   label: string;
@@ -14,7 +15,8 @@ export interface Field {
   key: string;
   label: string;
   value: string;
-  type?: 'text' | 'textarea' | 'select' | 'number';
+  /** Wrapped fields show a long single-line Markdown value across several visual lines. */
+  type?: 'text' | 'wrap' | 'textarea' | 'select' | 'number';
   options?: string[];
   required?: boolean;
   placeholder?: string;
@@ -29,6 +31,10 @@ export interface Field {
 type Values = Record<string, string>;
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 interface FormOptions {
+  content?: (body: HTMLElement) => void;
+  /** Enhance the finished fields and optionally choose the first focus target. */
+  setup?: (body: HTMLElement) => HTMLElement | void;
+  code?: boolean;
   hint?: string;
   confirm?: string;
   danger?: boolean;
@@ -73,9 +79,18 @@ function makeField(parent: HTMLElement, field: Field): Control {
     }
     el = select;
   } else {
-    if (field.type === 'textarea') {
+    if (field.type === 'textarea' || field.type === 'wrap') {
       el = child(label, 'textarea', 'inkline-input');
-      el.rows = 4;
+      el.rows = field.type === 'wrap' ? 2 : 4;
+      if (field.type === 'wrap') {
+        el.classList.add('inkline-wrapped');
+        el.enterKeyHint = 'done';
+        if (field.key === 'target') {
+          el.spellcheck = false;
+          el.autocapitalize = 'off';
+          el.setAttribute('autocorrect', 'off');
+        }
+      }
     } else {
       el = child(label, 'input', 'inkline-input');
       el.type = field.type ?? 'text';
@@ -101,11 +116,27 @@ export class Popup {
   private closed = false;
   private saving = false;
   private lastRect: DOMRect | null = null;
+  private accessory?: { place(): void; dispose(): void };
+
+  /** Keep drag controls outside the editable document. Their lifetime and
+   * positioning follow this toolbar, including pop-outs and the soft keyboard. */
+  attach(mount: (root: HTMLElement) => { place(): void; dispose(): void }) {
+    if (this.closed) return;
+    this.accessory?.dispose();
+    this.accessory = mount(this.root);
+    this.place();
+  }
+
+  private clearAccessory() {
+    this.accessory?.dispose();
+    this.accessory = undefined;
+  }
 
   constructor(
     private readonly doc: Document,
     private readonly anchor: () => DOMRect | null,
     private readonly onClose: () => void,
+    private readonly headingPane?: HTMLElement,
   ) {
     this.win = doc.defaultView!;
     this.abort = new this.win.AbortController();
@@ -139,6 +170,13 @@ export class Popup {
       (e) => {
         if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Escape') {
+          // Close a language or note suggestion before dismissing the draft.
+          if (
+            e.target instanceof this.win.HTMLElement &&
+            this.root.contains(e.target) &&
+            e.target.getAttribute('aria-expanded') === 'true'
+          )
+            return;
           e.preventDefault();
           e.stopPropagation();
           if (!this.saving) this.close();
@@ -161,11 +199,13 @@ export class Popup {
     if (this.win.ResizeObserver) {
       this.observer = new this.win.ResizeObserver(this.schedule);
       this.observer.observe(this.root);
+      if (headingPane) this.observer.observe(headingPane);
     }
   }
 
   tools(buttons: (Tool | null)[]): void {
     if (this.closed || this.saving) return;
+    this.clearAccessory();
     this.shade?.remove();
     this.shade = undefined;
     this.root.replaceChildren();
@@ -204,8 +244,10 @@ export class Popup {
     opts: FormOptions = {},
   ): void {
     if (this.closed || this.saving) return;
+    this.clearAccessory();
     this.root.replaceChildren();
     this.root.className = 'inkline-pop inkline-card';
+    if (opts.code || fields.some((field) => field.type === 'wrap')) this.root.classList.add('inkline-wide');
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-label', title);
     this.root.setAttribute('aria-modal', 'true');
@@ -228,7 +270,22 @@ export class Popup {
     const head = child(this.root, 'div', 'inkline-head', title);
     setIcon(button(head, 'inkline-close', '关闭', cancel), 'x');
     const body = child(this.root, 'div', 'inkline-fields');
+    opts.content?.(body);
     const controls = fields.map((field) => makeField(body, field));
+    let initial: HTMLElement = opts.setup?.(body) || controls[0];
+    if (opts.code) {
+      const lang = controls.find((el) => el.name === 'lang');
+      const code = controls.find(
+        (el): el is HTMLTextAreaElement => el instanceof this.win.HTMLTextAreaElement,
+      );
+      if (lang instanceof this.win.HTMLInputElement) {
+        if (code) {
+          this.root.classList.add('inkline-code-card');
+          initial = code;
+        }
+        enhanceCodePanel(lang, code, loadPrism);
+      }
+    }
     if (opts.hint) child(body, 'div', 'inkline-help', opts.hint);
     const preview = opts.preview && child(body, 'div', 'inkline-preview');
     const error = child(this.root, 'div', 'inkline-error');
@@ -319,11 +376,20 @@ export class Popup {
       }
     });
     body.addEventListener('focusin', this.schedule);
-    // A multiline field owns Enter. A composing IME must finish choosing its character first.
+    // Soft wraps are visual only. Keep Enter to submit, except during IME composition.
+    const wrapped = (el: EventTarget | null) =>
+      el instanceof this.win.HTMLTextAreaElement && el.classList.contains('inkline-wrapped');
+    // Some touch keyboards send a line break without a usable Enter keydown.
+    body.addEventListener('beforeinput', (e) => {
+      if (e.isComposing || !e.cancelable || !wrapped(e.target)) return;
+      if (e.inputType !== 'insertLineBreak' && e.inputType !== 'insertParagraph') return;
+      e.preventDefault();
+      void apply();
+    });
     const keys = (e: KeyboardEvent) => {
       e.stopPropagation();
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter' && e.target instanceof this.win.HTMLInputElement) {
+      if (e.key === 'Enter' && (e.target instanceof this.win.HTMLInputElement || wrapped(e.target))) {
         e.preventDefault();
         void apply();
       } else if (e.key === 'Tab') {
@@ -340,7 +406,7 @@ export class Popup {
     this.root.hidden = false;
     refresh();
     this.place();
-    (opts.danger ? back : (controls[0] ?? back)).focus({ preventScroll: true });
+    (opts.danger ? back : (initial ?? back)).focus({ preventScroll: true });
   }
 
   /** Re-measure after pane scrolling, rotation, a preview resize, or the soft keyboard opening. */
@@ -370,8 +436,16 @@ export class Popup {
     const inset = (side: string) => parseFloat(style.getPropertyValue('--inkline-safe-' + side)) || 0;
     const top = y + inset('top') + 6;
     const bottom = y + height - (sheet ? 0 : inset('bottom') + 6);
-    const left = x + (sheet ? 0 : inset('left') + 6);
-    const right = x + width - (sheet ? 0 : inset('right') + 6);
+    let left = x + (sheet ? 0 : inset('left') + 6);
+    let right = x + width - (sheet ? 0 : inset('right') + 6);
+    // A narrow split pane can wrap a title without resizing the window.
+    // Constrain only its toolbar. Edit forms still use the full viewport.
+    const pane = !this.shade && this.headingPane?.getBoundingClientRect();
+    if (pane) {
+      left = Math.max(left, pane.left + 6);
+      right = Math.min(right, pane.right - 6);
+      if (right <= left) return this.close();
+    }
     root.style.setProperty('--inkline-width', Math.max(0, right - left) + 'px');
     root.style.setProperty('--inkline-height', Math.max(0, bottom - top) + 'px');
     const { width: w, height: h } = root.getBoundingClientRect();
@@ -385,7 +459,15 @@ export class Popup {
         const input = active.getBoundingClientRect(),
           box = fields.getBoundingClientRect();
         if (input.top < box.top || input.height > box.height) fields.scrollTop += input.top - box.top - 4;
-        else if (input.bottom > box.bottom) fields.scrollTop += input.bottom - box.bottom + 4;
+        else {
+          // Keep a tappable result visible even when the keyboard leaves
+          // only a few lines above the footer. Never hide the target itself.
+          const results = active.getAttribute('aria-expanded') === 'true' &&
+            fields.querySelector<HTMLElement>('.inkline-notes:not([hidden])');
+          const bottom = results ? Math.min(results.getBoundingClientRect().bottom, input.bottom + 96) : input.bottom;
+          if (bottom > box.bottom)
+            fields.scrollTop += Math.min(bottom - box.bottom + 4, Math.max(0, input.top - box.top - 4));
+        }
       }
       return;
     }
@@ -396,19 +478,26 @@ export class Popup {
     if (!this.shade && (!rect || rect.bottom < y || rect.top > y + height)) return this.close();
     const target = rect ?? this.lastRect;
     const cx = target ? (target.left + target.right) / 2 : x + width / 2;
-    const px = Math.max(left, Math.min(cx - w / 2, right - w));
+    const centered = cx - w / 2;
+    // Keep the arrow on the text even if the toolbar is wider than the title.
+    const preferred = pane && target && (w > target.width || centered < left || centered + w > right)
+      ? target.left
+      : centered;
+    const px = Math.max(left, Math.min(preferred, right - w));
     let py = target ? target.top - h - 12 : y + (height - h) / 2;
-    // Use the entire window, including the navigation area, before flipping the card.
-    if (target && this.shade && py < top) py = target.bottom + 12;
+    // Near the top, leave text and the native table handles free for editing.
+    if (target && py < top && (this.shade || target.bottom + 12 + h <= bottom)) py = target.bottom + 12;
     root.classList.toggle('inkline-above', !!target && py >= top && py + h < target.top && py + h <= bottom);
     root.style.left = px + 'px';
     root.style.top = Math.max(top, Math.min(py, bottom - h)) + 'px';
     root.style.setProperty('--inkline-arrow', Math.max(18, Math.min(cx - px, w - 18)) + 'px');
+    this.accessory?.place();
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.clearAccessory();
     if (this.frame) this.win.cancelAnimationFrame(this.frame);
     this.abort.abort();
     this.observer?.disconnect();

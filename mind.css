@@ -1,0 +1,259 @@
+/* Branch styles stay inside this widget. The accent follows Obsidian and
+   the two secondary hues come from the active light/dark vault theme. */
+.inkline-section .inkline-mind-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 4px 14px;
+}
+.inkline-section .inkline-mind-bar .inkline-modes {
+  margin-left: auto;
+}
+.inkline-section :is(.inkline-mind-all, .inkline-mind-more, .inkline-mind-fold) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  font-size: var(--font-ui-small, 13px);
+  font-weight: var(--font-normal, 400);
+  padding: 0 6px;
+  height: auto;
+  min-height: 32px;
+  cursor: pointer;
+  touch-action: manipulation;
+  --icon-size: 16px;
+}
+.inkline-section .inkline-mind-tree,
+.inkline-section .inkline-mind-kids {
+  container: ink-branches / inline-size;
+  min-width: 0;
+}
+.inkline-section .inkline-mind-tree {
+  --mind-tone: var(--inkline-accent);
+  --mind-hit: 28px;
+  position: relative;
+  isolation: isolate;
+  padding-block: 8px;
+  font-size: max(.88em, 14px);
+  line-height: 1.5;
+  direction: ltr;
+}
+.inkline-section .inkline-mind-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  fill: none;
+  stroke-width: 1.5;
+  opacity: .55;
+}
+.inkline-section .inkline-mind-lines path {
+  stroke: var(--mind-tone);
+}
+.inkline-section .inkline-mind-tone-0 {
+  --mind-tone: color-mix(in srgb, var(--color-cyan, var(--inkline-accent)) 72%, var(--text-normal));
+}
+.inkline-section .inkline-mind-tone-2 {
+  --mind-tone: color-mix(in srgb, var(--color-orange, var(--inkline-accent)) 72%, var(--text-normal));
+}
+.inkline-section .inkline-mind-limb {
+  min-width: 0;
+}
+.inkline-section .inkline-mind-kids {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0 clamp(0px, 100% - 150px, 19px);
+}
+.inkline-section .inkline-mind-kids[hidden] {
+  display: none;
+}
+.inkline-section .inkline-mind-tree > .inkline-mind-limb > .inkline-mind-kids {
+  gap: 16px;
+}
+.inkline-section .inkline-mind-chip {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  width: fit-content;
+  color: var(--text-muted);
+  background: var(--inkline-paper);
+  padding: 4px;
+  border-radius: 8px;
+}
+.inkline-section .inkline-mind-chip > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.inkline-section .inkline-mind-parent,
+.inkline-section .inkline-mind-heading {
+  padding: 7px 10px;
+  color: var(--mind-tone);
+  background: color-mix(in srgb, var(--mind-tone) 10%, var(--inkline-paper));
+  font-weight: var(--font-semibold, 600);
+}
+.inkline-section .inkline-mind-tree > .inkline-mind-limb > .inkline-mind-chip {
+  background: var(--inkline-accent);
+  color: var(--inkline-paper);
+  padding-block: 10px;
+  font-size: 1.1em;
+  border-radius: 11px;
+}
+.inkline-section .inkline-mind-tree > .inkline-mind-limb > .inkline-mind-chip .inkline-field-text:focus {
+  outline-color: currentColor;
+}
+.inkline-section .inkline-mind-parent {
+  padding-left: calc(var(--mind-hit) + 2px);
+  min-height: var(--mind-hit);
+}
+.inkline-section .inkline-mind-chip .inkline-mind-fold {
+  position: absolute;
+  inset: 50% auto auto 0;
+  transform: translateY(-50%);
+  color: var(--mind-tone);
+  height: var(--mind-hit);
+  width: var(--mind-hit);
+  min-height: 0;
+  padding: 0;
+  z-index: 1;
+}
+.inkline-section .inkline-mind-fold span {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  background: var(--inkline-paper);
+  border: 1px solid color-mix(in srgb, currentColor 60%, var(--inkline-edge));
+  border-radius: 50%;
+}
+.inkline-section .inkline-mind-fold span::before,
+.inkline-section .inkline-mind-fold[aria-expanded=false] span::after {
+  content: '';
+  grid-area: 1 / 1;
+  width: 8px;
+  height: 1.5px;
+  background: currentColor;
+}
+.inkline-section .inkline-mind-fold span::after {
+  transform: rotate(90deg);
+}
+.inkline-section .inkline-mind-list::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mind-tone);
+}
+.inkline-section .inkline-mind-chip .inkline-node-check {
+  flex: none;
+  color: var(--mind-tone);
+}
+.inkline-section .inkline-mind-done .inkline-field-text:not(.inkline-mind-label, :focus-within) {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  color: var(--inkline-soft);
+  font-weight: var(--font-normal, 400);
+}
+.inkline-section .inkline-mind-label {
+  color: var(--mind-tone);
+  font-weight: var(--font-semibold, 600);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+  max-width: 35%;
+}
+.inkline-section .inkline-mind-image {
+  width: 100%;
+}
+.inkline-section .inkline-mind-chip .inkline-mind-thumb {
+  flex: none;
+  width: min(34%, 85px);
+  height: auto;
+  aspect-ratio: 2;
+  border-radius: 6px;
+  object-fit: cover;
+  overflow: hidden;
+}
+
+/* Use the remaining width at EACH level. A long tree can grow downwards
+   once it reaches the edge, without shrinking any labels to one glyph. */
+@container ink-section (min-width: 520px) {
+  @container ink-branches (min-width: 286px) {
+    .inkline-section .inkline-mind-limb {
+      display: flex;
+      align-items: center;
+      gap: clamp(calc(var(--mind-hit) / 2 + 6px), 4%, 32px);
+    }
+    .inkline-section .inkline-mind-kids {
+      flex: 1;
+      margin: 0;
+    }
+    .inkline-section .inkline-mind-parent {
+      padding-inline: 8px calc(var(--mind-hit) / 2 + 2px);
+    }
+    .inkline-section .inkline-mind-parent:has([aria-expanded=true]) {
+      max-width: min(48%, max(8.7em, 25%));
+    }
+    .inkline-section .inkline-mind-tree > .inkline-mind-limb > .inkline-mind-parent:has([aria-expanded=true]) {
+      max-width: max(7.8em, 21%);
+    }
+    .inkline-section .inkline-mind-chip .inkline-mind-fold {
+      left: auto;
+      right: calc(var(--mind-hit) / -2);
+    }
+  }
+}
+@container ink-branches (max-width: 365px) {
+  .inkline-section .inkline-mind-dated {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1px 6px;
+  }
+  .inkline-section .inkline-mind-dated .inkline-node-check,
+  .inkline-section .inkline-mind-dated::before {
+    grid-row: 1 / 3;
+  }
+  .inkline-section .inkline-mind-dated .inkline-mind-label {
+    max-width: none;
+  }
+}
+@container ink-section (max-width: 519px) {
+  .inkline-section .inkline-mind-bar .inkline-modes {
+    width: 100%;
+  }
+  .inkline-section .inkline-mind-bar .inkline-choice {
+    flex: auto;
+  }
+  .inkline-section .inkline-mind-tree {
+    font-size: max(.94em, 15px);
+  }
+}
+@media (hover: hover) {
+  .inkline-section :is(.inkline-mind-all, .inkline-mind-more):hover,
+  .inkline-section .inkline-mind-fold:hover span {
+    background: var(--inkline-wash);
+    color: var(--inkline-accent);
+  }
+}
+@media (pointer: coarse) {
+  .inkline-section .inkline-mind-tree {
+    --mind-hit: 44px;
+    font-size: max(1em, 16px);
+  }
+  .inkline-section :is(.inkline-mind-chip, .inkline-mind-all, .inkline-mind-more) {
+    min-height: 44px;
+  }
+}

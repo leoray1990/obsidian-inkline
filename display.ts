@@ -1,4 +1,4 @@
-import { EditorState, Prec, Range, StateField, Text } from '@codemirror/state';
+import { EditorState, Prec, Range, StateField, Text, type Transaction } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import {
   App,
@@ -11,16 +11,25 @@ import {
   setIcon,
 } from 'obsidian';
 import { names, looks, Kind, Span, Token } from './model';
-import { parse } from './parser';
+import { parseDocument, type ParsedDocument } from './parser';
+import { groups, type Group } from './layout-model';
+import { photoLines, PhotoWidths, widthsChanged } from './layout-view';
+import { sectionsChanged, type SectionStore } from './section-state';
+import { sectionRanges } from './section-widget';
 
-export type Snapshot = { source: string; tokens: Token[] };
+export type Snapshot = ParsedDocument & { source: string; photos: Group[] };
 const cache = new WeakMap<Text, Snapshot>();
 /** One parse per immutable document. Cursor moves, painting and taps re-use it. */
-export function read(doc: Text): Snapshot {
+export function read(doc: Text, transaction?: Transaction): Snapshot {
   let result = cache.get(doc);
   if (!result) {
     const source = doc.toString();
-    result = { source, tokens: parse(source) };
+    const prior = transaction?.docChanged ? cache.get(transaction.startState.doc) : undefined;
+    const parsed = parseDocument(source, prior, transaction?.changes);
+    // Share discovery across render, pointer hit-testing, and editing. Plain
+    // notes pay no grouping cost and never create any image controls.
+    const photos = source.includes('![') ? groups(source, parsed.tokens) : [];
+    result = { source, ...parsed, photos };
     cache.set(doc, result);
   }
   return result;
@@ -43,7 +52,6 @@ class Hint extends WidgetType {
     readonly token: Token,
     readonly label: string,
     readonly icon = '',
-    readonly action = '',
   ) {
     super();
   }
@@ -52,15 +60,13 @@ class Hint extends WidgetType {
       w.token.from === this.token.from &&
       w.token.kind === this.token.kind &&
       w.label === this.label &&
-      w.icon === this.icon &&
-      w.action === this.action
+      w.icon === this.icon
     );
   }
   toDOM(view: EditorView) {
     const el = view.dom.ownerDocument.createElement('span');
     el.className = 'inkline-hint inkline-' + this.token.kind;
     el.dataset.ink = String(this.token.from);
-    if (this.action) el.dataset.inkAction = this.action;
     el.setAttribute('aria-label', names[this.token.kind] + ' ' + this.label);
     if (this.icon) setIcon(el, this.icon);
     if (this.label) el.appendText(this.label);
@@ -117,7 +123,9 @@ class Rendered extends WidgetType {
     this.component = undefined;
   }
 }
-const rendered: Kind[] = ['image', 'embed', 'math', 'mathBlock', 'table', 'callout'];
+// A host widget contains a live editor and drag targets. Even a visually
+// identical MarkdownRenderer copy would discard that state on cursor changes.
+const rendered: Kind[] = ['math', 'mathBlock', 'callout'];
 const standalone: Kind[] = ['foot', 'footInline', 'comment', 'blockId', 'rule'];
 export const linkKinds: Kind[] = ['link', 'wiki', 'url'];
 export const lockedKinds: Kind[] = [...rendered, ...standalone, ...linkKinds, 'html', 'tag'];
@@ -127,7 +135,7 @@ function active(token: Token, state: EditorState) {
 function withinLine(state: EditorState, t: Token) {
   return state.doc.lineAt(t.from).from === t.from && state.doc.lineAt(t.to).to === t.to;
 }
-type Layer = { marks: DecorationSet; atomic: DecorationSet; watch: Token[]; key: string };
+type Layer = { marks: DecorationSet; atomic: DecorationSet; watch: Token[]; key: string; panels: Span[]; path: string };
 function focusKey(state: EditorState, watch: Token[]) {
   return watch
     .filter((t) => active(t, state))
@@ -135,12 +143,19 @@ function focusKey(state: EditorState, watch: Token[]) {
     .join(',');
 }
 
-function buildLayer(state: EditorState, app: App): Layer {
+function buildLayer(state: EditorState, app: App, widths: PhotoWidths, sections: SectionStore, transaction?: Transaction): Layer {
   const marks: Range<Decoration>[] = [],
     atomic: Range<Decoration>[] = [],
     watch: Token[] = [];
   const path = state.field(editorInfoField, false)?.file?.path || '';
-  const { source, tokens } = read(state.doc);
+  const data = read(state.doc, transaction);
+  const { source, tokens, photos } = data;
+  const previous = transaction?.docChanged ? cache.get(transaction.startState.doc) : undefined;
+  const panels = sectionRanges(state, app, sections, path, data, previous, transaction);
+  if (photos.length) photoLines(state, marks, photos.filter(g =>
+    !panels.some(r => g.from < r.to && g.to > r.from)), widths, path);
+  marks.push(...panels);
+  atomic.push(...panels);
   const cover = (s: Span, widget?: WidgetType, block = false) => {
     if (s.to <= s.from) return;
     const range = Decoration.replace({ widget, block, inclusive: false }).range(s.from, s.to);
@@ -148,10 +163,20 @@ function buildLayer(state: EditorState, app: App): Layer {
     atomic.push(range);
   };
   let consumed = -1;
+  let index = 0;
   for (const t of tokens) {
     if (t.from < consumed || t.to > source.length || t.from >= t.to) continue;
+    // Do not mount hidden link, table, image or executable block renderers.
+    while (index < panels.length && panels[index].to <= t.from) index++;
+    if (index < panels.length && t.to > panels[index].from) continue;
     const kind = t.kind;
-    if (kind === 'frontmatter') continue;
+    if (kind === 'frontmatter' || kind === 'list' || kind === 'task') continue;
+    if (kind === 'table' || kind === 'image' || kind === 'embed') {
+      // The table owns the whole range, including its nested cells. Obsidian
+      // also owns image resize handles and the dragged file reference.
+      consumed = t.to;
+      continue;
+    }
     if (rendered.includes(kind)) {
       watch.push(t);
       if (active(t, state)) {
@@ -185,18 +210,6 @@ function buildLayer(state: EditorState, app: App): Layer {
           cover({ from: last.from, to: t.to });
         }
       } else for (const h of t.hide) cover(h);
-      continue;
-    }
-    if (kind === 'task' || kind === 'list') {
-      if (t.hide.length) {
-        const mark = t.mark || '-';
-        const widget =
-          kind === 'task'
-            ? new Hint(t, /[ xX]/.test(mark) ? '' : mark, mark === ' ' ? 'square' : 'square-check', 'tick')
-            : new Hint(t, /^\d/.test(mark) ? mark : '•');
-        cover(t.hide[0], widget);
-        for (const h of t.hide.slice(1)) cover(h);
-      }
       continue;
     }
     if (kind === 'html') {
@@ -237,14 +250,16 @@ function buildLayer(state: EditorState, app: App): Layer {
     atomic: Decoration.set(atomic, true),
     watch,
     key: focusKey(state, watch),
+    panels,
+    path,
   };
 }
-export function display(app: App, isOn: () => boolean) {
+export function display(app: App, isOn: () => boolean, widths: PhotoWidths, sections: SectionStore) {
   const enabled = (s: EditorState) => live(s) && isOn();
-  function compute(state: EditorState) {
+  function compute(state: EditorState, transaction?: Transaction) {
     if (!enabled(state)) return null;
     try {
-      return buildLayer(state, app);
+      return buildLayer(state, app, widths, sections, transaction);
     } catch (e) {
       console.error('Inkline: skipped editor decorations', e);
       return null;
@@ -254,7 +269,10 @@ export function display(app: App, isOn: () => boolean) {
     create: compute,
     update(value, tr) {
       if (!enabled(tr.state)) return null;
-      if (!value || tr.docChanged || tr.reconfigured) return compute(tr.state);
+      if (!value || tr.docChanged || tr.reconfigured ||
+          value.path !== (tr.state.field(editorInfoField, false)?.file?.path || '') ||
+          tr.effects.some(e => e.is(widthsChanged) || e.is(sectionsChanged)))
+        return compute(tr.state, tr);
       if (tr.selection && focusKey(tr.state, value.watch) !== value.key) return compute(tr.state);
       return value;
     },
@@ -264,5 +282,18 @@ export function display(app: App, isOn: () => boolean) {
       EditorView.editorAttributes.from(f, (v) => (v ? { class: 'inkline-on' } : { class: '' })),
     ],
   });
-  return Prec.highest(field);
+  // An atomic region is one cursor step, not one deletable character.
+  // Never let a host Backspace/Delete operation consume inactive children.
+  const protect = EditorState.changeFilter.of(tr => {
+    if (!tr.docChanged || (!tr.isUserEvent('delete') && !tr.isUserEvent('input')) ||
+        tr.isUserEvent('input.inkline')) return true;
+    const blocks = tr.startState.field(field, false)?.panels;
+    if (!blocks?.length) return true;
+    let ok = true;
+    tr.changes.iterChangedRanges((from, to) => {
+      if (blocks.some(b => from < b.to && to > b.from)) ok = false;
+    });
+    return ok;
+  });
+  return Prec.highest([field, protect]);
 }

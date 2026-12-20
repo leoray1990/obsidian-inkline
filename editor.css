@@ -50,11 +50,6 @@
   vertical-align: super;
   font-size: 0.75em;
 }
-.inkline-on .inkline-hint:is(.inkline-task, .inkline-list) {
-  margin-inline-end: 0.42em;
-  justify-content: center;
-  min-width: 0.8em;
-}
 .inkline-on .inkline-quote {
   height: 1.25em;
   border-left: 2px solid var(--blockquote-border-color);

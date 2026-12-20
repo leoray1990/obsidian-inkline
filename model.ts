@@ -1,4 +1,8 @@
 /** All ranges use UTF-16 offsets into an immutable editor document, half open. */
+export interface Cell {
+  row: number;
+  col: number;
+}
 export interface Span {
   from: number;
   to: number;

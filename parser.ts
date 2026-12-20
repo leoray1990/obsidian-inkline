@@ -1,4 +1,6 @@
 import { parser, Table, InlineContext, type DelimiterType } from '@lezer/markdown';
+import { TreeFragment, type Tree, type ChangedRange } from '@lezer/common';
+import type { ChangeDesc } from '@codemirror/state';
 import type { Kind, Span, Token } from './model';
 
 // The bundled grammar runs identically on mobile and desktop. Obsidian's
@@ -305,6 +307,15 @@ function pair(s: string, node: string, from: number, to: number): Token | null {
 
 /** Return nested, outer-first tokens; no syntax is inferred for incomplete pairs. */
 export function parse(source: string): Token[] {
+  return parseDocument(source).tokens;
+}
+
+export type ParsedDocument = { tree: Tree; skip: number; tokens: Token[] };
+
+/** Reuse only grammar nodes for the exact predecessor of this transaction.
+ * Positions in Lezer exclude YAML. Recompute all tokens and cross-block pairs
+ * using the new source: their labels, spans and hide ranges are absolute. */
+export function parseDocument(source: string, prior?: ParsedDocument, changes?: ChangeDesc): ParsedDocument {
   const out: Token[] = [];
   const front = /^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\n)??(?:---|\.\.\.)[ \t]*\r?(?=\n|$)/.exec(source);
   const skip = front?.[0].length || 0;
@@ -318,7 +329,23 @@ export function parse(source: string): Token[] {
         Math.max(source.indexOf('\n') + 1, source.lastIndexOf('\n', skip - 1)),
       ),
     );
-  const tree = md.parse(source.slice(skip));
+  let fragments: readonly TreeFragment[] | undefined;
+  if (
+    prior &&
+    changes &&
+    prior.skip === skip &&
+    prior.tree.length + skip === changes.length &&
+    source.length === changes.newLength
+  ) {
+    const ranges: ChangedRange[] = [];
+    changes.iterChangedRanges((a, b, c, d) => {
+      ranges.push({ fromA: a - skip, toA: b - skip, fromB: c - skip, toB: d - skip });
+    });
+    if (ranges.length && ranges[0].fromA >= 0 && ranges[0].fromB >= 0) {
+      fragments = TreeFragment.applyChanges(TreeFragment.addTree(prior.tree), ranges);
+    }
+  }
+  const tree = md.parse(source.slice(skip), fragments);
   const open = new Map<string, { from: number; index: number }>();
   tree.iterate({
     enter(ref) {
@@ -493,5 +520,5 @@ export function parse(source: string): Token[] {
       }
     },
   });
-  return out.sort((a, b) => a.from - b.from || b.to - a.to);
+  return { tree, skip, tokens: out.sort((a, b) => a.from - b.from || b.to - a.to) };
 }

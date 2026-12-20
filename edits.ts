@@ -509,6 +509,51 @@ export function tableData(source: string, t: Token) {
     .filter((_, i) => i !== 1)
     .map((row) => row.map((cell) => cell.trim().replace(/\\\|/g, '|')));
 }
+/** A single change set for the native, possibly non-contiguous cell selection.
+ * Work against the original cell offsets so an escaped pipe or a repeated
+ * value can never steer the edit to a neighbouring cell. */
+export function batchTable(
+  s: string,
+  t: Token,
+  cells: import('./model').Cell[],
+  op: 'left' | 'right' | 'center' | 'clear',
+) {
+  ensure(s, t);
+  const rows = tableRows(s, t);
+  const raw = text(s, t).split('\n');
+  const selected = new Map<number, Set<number>>();
+  for (const { row, col } of cells) {
+    if (
+      !Number.isInteger(row) ||
+      row < 0 ||
+      !Number.isInteger(col) ||
+      col < 0 ||
+      rows[row ? row + 1 : 0]?.[col] === undefined
+    )
+      fail('表格选区已改变，请重新选择。');
+    const n = op === 'clear' ? (row ? row + 1 : 0) : 1;
+    if (!selected.has(n)) selected.set(n, new Set());
+    selected.get(n)!.add(col);
+  }
+  const changes: Edit[] = [];
+  let offset = t.from;
+  rows.forEach((line, r) => {
+    if (selected.has(r)) {
+      let start = offset + (raw[r].match(/^\s*\|/)?.[0].length ?? 0);
+      line.forEach((value, c) => {
+        if (selected.get(r)!.has(c) && value.trim()) {
+          const from = start + value.length - value.trimStart().length;
+          const to = start + value.trimEnd().length;
+          const insert = { left: ':---', center: ':---:', right: '---:', clear: '' }[op];
+          changes.push({ from, to, insert });
+        }
+        start += value.length + 1;
+      });
+    }
+    offset += raw[r].length + 1;
+  });
+  return tidy(s, changes);
+}
 function table(s: string, t: Token, v: Values) {
   const rows = tableRows(s, t),
     count = rows[0].length,
@@ -762,15 +807,6 @@ function plain(s: string, t: Token) {
     case 'comment':
     case 'footInline':
       return [replace(t, label)];
-    case 'table':
-      return [
-        replace(
-          t,
-          tableData(s, t)
-            .map((row) => row.join('\t'))
-            .join('\n'),
-        ),
-      ];
     case 'bold':
     case 'italic':
     case 'strike':

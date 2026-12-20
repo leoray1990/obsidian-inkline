@@ -1,11 +1,16 @@
-import { Editor, Notice, Platform, Plugin, editorInfoField } from 'obsidian';
+import { Editor, Notice, Platform, Plugin, PluginSettingTab, Setting, editorInfoField } from 'obsidian';
 import { EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state';
 import { EditorView, ViewPlugin, ViewUpdate, keymap } from '@codemirror/view';
-import { Popup } from './popup';
+import { Popup, type Tool } from './popup';
+import { SectionStore, sectionAt, direct, sectionsChanged, validSeparator, defaultSeparator,
+  type Mode, type Section } from './section-state';
 import { actions } from './actions';
-import { blocks, Edit, looks, Span, Token } from './model';
-import { display, live, lockedKinds, read } from './display';
-import { update } from './edits';
+import { blocks, Cell, Edit, looks, Span, Token } from './model';
+import { display, linkKinds, live, lockedKinds, read } from './display';
+import { bindLinkTaps } from './link-tap';
+import { belongsToHost, tableRoot, pinnedCell, selectedCells } from './native';
+import { photoTools, type PhotoResult } from './layout-tools';
+import { photoDrag, PhotoWidths, pictureNodes } from './layout-view';
 
 type Point = { x: number; y: number };
 type Found = {
@@ -13,8 +18,8 @@ type Found = {
   hit: Token[];
   lock: boolean;
   node?: HTMLElement;
-  cell?: { row: number; col: number };
-  tick: boolean;
+  cell?: Cell;
+  cells?: Cell[];
 };
 type Press = Point & { found: Found | null; moving: boolean; touch: boolean };
 const richSelector =
@@ -24,14 +29,6 @@ function near(tokens: Token[], pos: number) {
   return tokens
     .filter((t) => t.from <= pos && pos <= t.to && t.kind !== 'frontmatter' && t.kind !== 'escape')
     .sort((a, b) => Number(b.from === pos) - Number(a.from === pos) || a.to - a.from - (b.to - b.from));
-}
-function cellOf(el: Element) {
-  const cell = el.closest<HTMLTableCellElement>('td,th');
-  const row = cell?.closest('tr');
-  if (!cell || !row) return;
-  if (cell.matches('.ggt-cell[data-r][data-c]'))
-    return { row: Number(cell.dataset.r), col: Number(cell.dataset.c) };
-  return { row: row.rowIndex, col: cell.cellIndex };
 }
 function bounds(el: HTMLElement, y?: number) {
   const lines = Array.from(el.getClientRects());
@@ -52,13 +49,7 @@ function find(view: EditorView, el: HTMLElement, p: Point): Found | null {
   const native = el.closest<HTMLElement>(
     '.cm-link,.cm-hmd-internal-link,.cm-url,.cm-hashtag,.cm-inline-code,.cm-strong,.cm-em,.cm-highlight,.cm-strikethrough,.cm-formatting,.cm-underline,.cm-footref,.task-list-item-checkbox,.siyuan-code-header',
   );
-  if (
-    !view.contentDOM.contains(el) ||
-    el.closest(
-      '.metadata-container,.cm-gutters,.collapse-indicator,.callout-fold,video,audio,iframe,.siyuan-code-header,.code-block-flair',
-    )
-  )
-    return null;
+  if (belongsToHost(view, el)) return null;
   const { tokens } = read(view.state.doc);
   const at = marked ? Number(marked.dataset.ink) : -1;
   const exact = at >= 0 ? tokens.find((t) => t.from === at) : undefined;
@@ -104,12 +95,8 @@ function find(view: EditorView, el: HTMLElement, p: Point): Found | null {
     pos: n,
     hit,
     node,
-    lock:
-      !!rich ||
-      hit.some((t) => lockedKinds.includes(t.kind)) ||
-      !!el.closest('.inkline-hint,.task-list-item-checkbox,.siyuan-code-header'),
-    cell: cellOf(el),
-    tick: !!el.closest('[data-ink-action="tick"],.task-list-item-checkbox'),
+    // A native image or editable code block must receive the original gesture.
+    lock: hit.some((t) => lockedKinds.includes(t.kind)) || !!el.closest('.inkline-hint'),
   };
 }
 function textAnchor(view: EditorView, range: Span) {
@@ -126,11 +113,30 @@ function textAnchor(view: EditorView, range: Span) {
     left.bottom - left.top,
   );
 }
+/** A heading line spans the whole pane. Measure the rendered label instead,
+ * including any wrapped lines and inline styles but excluding its markers.
+ * This temporary range never changes the editor or the native selection. */
+function headingAnchor(view: EditorView, title: Token) {
+  if (title.end < view.viewport.from || title.start > view.viewport.to) return null;
+  const start = view.domAtPos(title.start),
+    end = view.domAtPos(title.end);
+  const range = view.dom.ownerDocument.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  const rect = range.getBoundingClientRect();
+  if (rect.width && rect.height) return rect;
+  return textAnchor(view, { from: title.start, to: title.end });
+}
 function sourcePath(state: EditorState) {
   return state.field(editorInfoField, false)?.file?.path || '';
 }
 function isMutable(view: EditorView) {
-  return !view.state.readOnly && view.state.facet(EditorView.editable) && live(view.state);
+  return (
+    !view.dom.closest(tableRoot) &&
+    !view.state.readOnly &&
+    view.state.facet(EditorView.editable) &&
+    live(view.state)
+  );
 }
 function avoidDefault(e: Event) {
   if (e.cancelable) e.preventDefault();
@@ -144,6 +150,11 @@ class Interaction {
   private timer = 0;
   private win: Window & typeof globalThis;
   private touched = 0;
+  private dragged = false;
+  private photoMove?: ReturnType<typeof photoDrag>;
+  private tableTimer = 0;
+  private tableHandle?: Point;
+  private resetLinkTap: () => void;
   private closed = false;
   constructor(
     readonly view: EditorView,
@@ -152,23 +163,71 @@ class Interaction {
     this.win = view.dom.ownerDocument.defaultView!;
     this.abort = new this.win.AbortController();
     const signal = this.abort.signal;
+    this.resetLinkTap = bindLinkTaps(
+      this.win,
+      view.contentDOM,
+      signal,
+      Platform.isMobile,
+      (el, point) => {
+        if (
+          !this.ready ||
+          belongsToHost(view, el) ||
+          !el.closest(
+            '.inkline-link,.inkline-url,.inkline-wiki,.cm-link,.cm-url,.cm-hmd-internal-link,.cm-underline',
+          )
+        )
+          return;
+        const found = find(view, el, { x: point.clientX, y: point.clientY });
+        const link = found?.hit.find((t) => linkKinds.includes(t.kind));
+        if (found && link) return { from: link.from, show: () => this.activate(found, point.clientY) };
+      },
+      () => {
+        this.press = undefined;
+        this.hide();
+      },
+    );
     // Capture before CodeMirror reveals syntax or another editor extension
     // follows a link. Leave normal typing, selection and scrolling to CM.
     const listen = (event: string, run: (e: any) => void, passive = false) =>
       view.dom.addEventListener(event, run, { capture: true, signal, passive });
     listen('pointerdown', this.down);
     listen('pointermove', this.move, true);
-    listen('pointercancel', () => {
+    const cancelPress = () => {
       this.press = undefined;
+      this.tableHandle = undefined;
+      this.dragged = true;
+      this.hide();
+    };
+    listen('pointercancel', cancelPress);
+    listen('dragstart', (event: DragEvent) => {
+      cancelPress();
+      this.clearPhotoMove();
+      if (!this.ready || belongsToHost(view, event.target) ||
+          !(event.target as Element).closest('.image-embed')) return;
+      const { source, photos } = read(view.state.doc);
+      this.photoMove = photoDrag(view, event, source, photos);
+    }, true);
+    listen('dragover', (event: DragEvent) => this.photoMove?.over(event));
+    listen('dragleave', () => this.photoMove?.clear(), true);
+    listen('drop', (event: DragEvent) => {
+      const drag = this.photoMove;
+      this.clearPhotoMove();
+      if (this.ready) drag?.drop(event);
     });
+    listen('dragend', () => this.clearPhotoMove(), true);
+    listen('pointerup', this.observeTable, true);
+    listen('mouseup', this.observeTable, true);
+    listen('click', this.observeTable, true);
+    listen('keyup', this.observeTable, true);
     listen('pointerup', this.up);
     listen('mousedown', (e: MouseEvent) => {
-      if (this.press?.found?.lock && !this.press.moving && e.button === 0) avoidDefault(e);
+      if (!belongsToHost(view, e.target) && this.press?.found?.lock && !this.press.moving && e.button === 0)
+        avoidDefault(e);
     });
     listen(
       'touchstart',
       (e: TouchEvent) => {
-        if (this.press?.found?.lock) e.stopImmediatePropagation();
+        if (!belongsToHost(view, e.target) && this.press?.found?.lock) e.stopImmediatePropagation();
       },
       true,
     );
@@ -176,7 +235,7 @@ class Interaction {
     // Virtual keyboards may send beforeinput without a keydown. Never
     // intervene in an ongoing IME composition or non-cancelable mutation.
     listen('beforeinput', (e: InputEvent) => {
-      if (!e.cancelable || e.isComposing || e.defaultPrevented) return;
+      if (belongsToHost(view, e.target) || !e.cancelable || e.isComposing || e.defaultPrevented) return;
       const dir =
         e.inputType === 'deleteContentBackward' ? -1 : e.inputType === 'deleteContentForward' ? 1 : 0;
       if (dir && protect(this.view, dir, this)) avoidDefault(e);
@@ -193,18 +252,28 @@ class Interaction {
   get ready() {
     return !this.closed && this.owner.on && isMutable(this.view) && !this.view.composing;
   }
-  hide() {
+  hide(cancelTable = true) {
     this.popup?.close();
     this.win.clearTimeout(this.timer);
+    if (cancelTable) this.win.clearTimeout(this.tableTimer);
+  }
+  private clearPhotoMove() {
+    this.photoMove?.clear();
+    this.photoMove = undefined;
   }
   destroy() {
+    this.clearPhotoMove();
     this.closed = true;
     this.hide();
     this.abort.abort();
   }
   update(v: ViewUpdate) {
     if (v.docChanged || !this.owner.on || !live(v.state)) {
-      this.hide();
+      this.clearPhotoMove();
+      this.resetLinkTap();
+      // Entering a cell can reformat table padding. Close the stale menu but
+      // let the pending tap re-read the current table after this transaction.
+      this.hide(!v.docChanged || !this.owner.on || !live(v.state));
       this.press = undefined;
       return;
     }
@@ -218,15 +287,68 @@ class Interaction {
       return;
     // Keyboard and native phone selection handles can change the selection
     // without sending mouse events to the content area.
-    if (!v.view.hasFocus) return;
+    if (!v.view.hasFocus || !this.ready) return;
     this.win.clearTimeout(this.timer);
     this.timer = this.win.setTimeout(() => {
+      // Focus can move into the nested table editor after the outer selection
+      // update. Never anchor an outer text toolbar to a moving row or column.
+      if (
+        !this.view.hasFocus ||
+        this.view.dom.querySelector('.cm-table-widget.has-focus,.cm-table-widget.is-dragging')
+      )
+        return;
       if (this.ready && !this.view.state.selection.main.empty) this.present();
     }, 180);
   }
+  /** Read the settled native selection without taking focus from the cell. */
+  private observeTable = (event: KeyboardEvent | MouseEvent) => {
+    const keyboard = 'key' in event;
+    if (keyboard) {
+      // Do not rescan a table or reopen the toolbar after each keystroke.
+      if (!event.shiftKey && event.key !== 'Shift' && !((event.ctrlKey || event.metaKey) && event.key === 'a'))
+        return;
+    } else if (event.button !== 0 || this.dragged) return;
+    if (!this.ready) return;
+    const el = event.target as HTMLElement;
+    const root = el.closest<HTMLElement>('.cm-table-widget,.ggt-lp');
+    if (!root || !this.view.contentDOM.contains(root) || root.closest('.cm-editor') !== this.view.dom) return;
+    if (el.closest('.table-col-btn,.table-row-btn,a,input,button')) return;
+    const tapped = keyboard ? null : el.closest<HTMLElement>('td,th');
+    const position = tapped ? pinnedCell(tapped) : undefined;
+    const file = sourcePath(this.view.state);
+    // Even a stationary handle tap has is-dragging at pointerup. Coalesce
+    // mouseup and click into one read after the host settles its selection.
+    this.win.clearTimeout(this.tableTimer);
+    this.tableTimer = this.win.setTimeout(() => {
+      if (!this.ready || !root.isConnected || file !== sourcePath(this.view.state) ||
+          root.classList.contains('is-dragging')) return;
+      const table = root.querySelector<HTMLTableElement>('table');
+      if (!table) return;
+      const selection = selectedCells(table, tapped, position);
+      if (!selection) return;
+      const { cells, first } = selection;
+      if (cells.length === 1) {
+        const text = this.win.getSelection();
+        if (keyboard || (text && !text.isCollapsed && table.contains(text.anchorNode))) return;
+      }
+      const token = near(read(this.view.state.doc).tokens, pos(this.view, root)).find(
+        (t) => t.kind === 'table',
+      );
+      if (!token) return;
+      this.present({ pos: token.start, hit: [token], lock: true, node: first, cell: cells[0], cells });
+    }, 0);
+  };
   private down = (e: PointerEvent) => {
+    this.clearPhotoMove();
     this.hide();
     this.press = undefined;
+    this.tableHandle = undefined;
+    this.dragged = false;
+    if (belongsToHost(this.view, e.target)) {
+      if ((e.target as Element).closest('.table-col-drag-handle,.table-row-drag-handle'))
+        this.tableHandle = { x: e.clientX, y: e.clientY };
+      return;
+    }
     if (!this.ready || !e.isPrimary || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)
       return;
     const p = { x: e.clientX, y: e.clientY },
@@ -240,13 +362,19 @@ class Interaction {
     }
   };
   private move = (e: PointerEvent) => {
+    // A real reorder also highlights an entire axis. Keep it independent of
+    // a stationary handle tap without capturing or cancelling native events.
+    if (this.tableHandle && Math.hypot(e.clientX - this.tableHandle.x, e.clientY - this.tableHandle.y) > 7)
+      this.dragged = true;
     if (this.press && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 7)
       this.press.moving = true;
   };
   private up = (e: PointerEvent) => {
+    this.tableHandle = undefined;
     const press = this.press;
     if (!press || !this.ready) return;
     if (press.moving) {
+      this.dragged = true;
       this.press = undefined;
       if (!this.view.state.selection.main.empty) this.timer = this.win.setTimeout(() => this.present(), 40);
       return;
@@ -266,8 +394,9 @@ class Interaction {
     const press = this.press;
     this.press = undefined;
     if (!this.ready || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (this.dragged || belongsToHost(this.view, e.target)) return;
     if (Date.now() - this.touched < 450 && (!press || press.touch)) {
-      avoidDefault(e);
+      if (press?.found?.lock) avoidDefault(e);
       return;
     }
     if (press?.moving) return;
@@ -277,24 +406,34 @@ class Interaction {
   };
   private activate(found: Found | null, y: number) {
     if (!this.ready) return;
-    const task = found?.hit.find((t) => t.kind === 'task');
-    if (task && found?.tick) {
-      const d = read(this.view.state.doc);
-      if (!/^[ xX]$/.test(task.mark || '')) {
-        this.present(found, y);
-        return;
-      }
-      try {
-        this.view.dispatch({
-          changes: update(d.source, d.tokens, task, 'toggle'),
-          userEvent: 'input.inkline',
-        });
-      } catch (e) {
-        new Notice(String(e));
-      }
-      return;
-    }
     this.present(found, y);
+  }
+  private switchView(item: Section, mode: Mode | 'plain') {
+    if (!this.ready) return;
+    const v = this.view;
+    this.hide();
+    this.owner.sections.choose(sourcePath(v.state), item, mode);
+    v.dispatch({ effects: sectionsChanged.of(null), selection: { anchor: item.from },
+      userEvent: 'select.inkline' });
+  }
+
+  /** Commands also work for keyboards and formatted headings where tapping
+   * the text opens the inner link or emphasis tools first. */
+  sectionCommand(mode: Mode | 'plain', checking: boolean): boolean {
+    if (!this.ready) return false;
+    const { state } = this.view, data = read(state.doc);
+    const pos = state.selection.main.head;
+    if (mode === 'plain') {
+      const panels = this.owner.sections.panels(sourcePath(state), data);
+      const item = panels.reverse().find(p => p.from <= pos && p.to >= pos);
+      if (!item) return false;
+      if (!checking) this.switchView(item, 'plain');
+      return true;
+    }
+    const item = sectionAt(data, pos, mode === 'time');
+    if (!item || (mode === 'tabs' && !direct(item.title!).length)) return false;
+    if (!checking) this.switchView(item, mode);
+    return true;
   }
   present(found: Found | null = null, y?: number, initial?: 'link' | 'style') {
     if (!this.ready) return;
@@ -304,12 +443,22 @@ class Interaction {
       doc = s.doc,
       path = sourcePath(s);
     if (s.selection.ranges.length !== 1) return;
+    if (!found && !initial) {
+      // The explicit command works even if typing has dismissed the toolbar.
+      const cell = v.contentDOM
+        .querySelector<HTMLElement>('.cm-table-widget.has-focus .table-cell-wrapper .cm-editor')
+        ?.closest<HTMLElement>('td,th');
+      const widget = cell?.closest<HTMLElement>('.cm-table-widget');
+      const table = widget && near(read(doc).tokens, pos(v, widget)).find((t) => t.kind === 'table');
+      if (table && cell)
+        found = { pos: table.start, hit: [table], lock: true, node: cell, cell: pinnedCell(cell) };
+    }
     const data = read(doc),
       sel = s.selection.main;
     // An intercepted widget leaves the old editor selection intact. Always
     // use the object that was actually pressed rather than that old selection.
     const range =
-      found && (sel.empty || found.lock)
+      found && (sel.empty || found.lock || found.cell || found.hit.some(t => t.kind === 'image' || t.kind === 'embed'))
         ? { from: found.pos, to: found.pos }
         : { from: sel.from, to: sel.to };
     const isRange = range.from !== range.to;
@@ -323,24 +472,31 @@ class Interaction {
     )
       return;
     const focusToken = hit.find((t) => looks.includes(t.kind)) || hit[0];
+    const title = !isRange && focusToken?.kind === 'heading' ? focusToken : undefined;
     const el = !isRange ? found?.node : undefined;
     const index = el
       ? Array.from(el.getClientRects()).findIndex((b) => y != null && b.top <= y && y <= b.bottom)
       : -1;
     const anchor = () => {
+      if (!v.dom.isConnected || v.state.doc !== doc) return null;
+      if (title) return headingAnchor(v, title);
       if (el?.isConnected) {
         const rect = el.getClientRects()[index] || bounds(el);
         if (rect && rect.height > 0) return rect;
       }
-      if (!v.dom.isConnected || v.state.doc !== doc) return null;
       return textAnchor(v, !isRange && focusToken ? { from: focusToken.start, to: focusToken.end } : range);
     };
     if (el && !el.classList.contains('cm-line')) el.classList.add('inkline-picked');
-    const pop = (this.popup = new Popup(v.dom.ownerDocument, anchor, () => {
-      el?.classList.remove('inkline-picked');
-      if (this.popup === pop) this.popup = undefined;
-    }));
-    const commit = (edits: Edit[], retain = false) => {
+    const pop = (this.popup = new Popup(
+      v.dom.ownerDocument,
+      anchor,
+      () => {
+        el?.classList.remove('inkline-picked');
+        if (this.popup === pop) this.popup = undefined;
+      },
+      title ? v.scrollDOM : undefined,
+    ));
+    const commit = (edits: Edit[], retain = false, photo?: PhotoResult) => {
       if (
         this.closed ||
         !v.dom.isConnected ||
@@ -362,10 +518,31 @@ class Interaction {
         b = changes.mapPos(run?.end ?? range.to, -1);
       const from = Math.min(a, b),
         to = Math.max(a, b);
-      const selection =
-        (isRange || run) && retain ? EditorSelection.range(from, to) : EditorSelection.cursor(a);
+      const groupStart = photo && changes.mapPos(photo.group.from, -1);
+      const selection = (isRange || run) && retain
+        ? EditorSelection.range(from, to)
+        : EditorSelection.cursor(groupStart ?? a);
       pop.close();
       v.dispatch({ changes, selection, annotations: Transaction.userEvent.of('input.inkline') });
+      if (photo && groupStart !== undefined) {
+        const after = v.state.doc;
+        const group = read(after).photos.find(g => g.from <= groupStart && groupStart <= g.to);
+        if (!group) return;
+        if (photo.write && group.body) {
+          v.dispatch({ selection: { anchor: group.body.from }, scrollIntoView: true });
+          v.focus();
+          return;
+        }
+        // Re-anchor to the new native widget after the host has redrawn it.
+        // A tap elsewhere, a document switch or another edit cancels this.
+        this.timer = this.win.setTimeout(() => {
+          if (!this.ready || v.state.doc !== after || sourcePath(v.state) !== path) return;
+          const token = group.images[photo.pick];
+          const node = token && pictureNodes(v, [token])[0];
+          if (node) this.present({ pos: token.start, hit: [token], lock: false, node });
+        }, 48);
+        return;
+      }
       if (retain) {
         const after = v.state.doc;
         this.timer = this.win.setTimeout(() => {
@@ -376,7 +553,39 @@ class Interaction {
     try {
       actions(
         pop,
-        { ...data, range, hit, app: this.owner.app, win: this.win, cell: found?.cell, path, commit },
+        {
+          ...data,
+          range,
+          hit,
+          app: this.owner.app,
+          win: this.win,
+          cell: found?.cell,
+          cells: found?.cells,
+          views: (t) => {
+            const item = sectionAt(data, t.from, t.kind !== 'heading', true);
+            if (!item) return [];
+            const option = (mode: Mode, label: string, icon: string): Tool => ({
+              label, text: label, icon,
+              run: () => {
+                if (this.popup === pop && v.state.doc === doc && sourcePath(v.state) === path)
+                  this.switchView(item, mode);
+              },
+            });
+            if (item.run) return [option('time', '时间线', 'clock')];
+            const row = [option('map', '思维导图', 'network')];
+            if (direct(item.title!).length) row.unshift(option('tabs', '多标签', 'panels-top-left'));
+            return row;
+          },
+          photo: (t, more) => {
+            const group = data.photos.find(g => g.images.includes(t));
+            if (!group) return false;
+            photoTools(pop, v, this.owner.widths, path, data.source, group, group.images.indexOf(t),
+              (edits, result) => commit(edits, false, result), more);
+            return true;
+          },
+          path,
+          commit,
+        },
         initial,
       );
     } catch (e) {
@@ -392,6 +601,7 @@ function protect(view: EditorView, dir: -1 | 1, interaction: Interaction | null)
   if (!interaction?.ready || s.selection.ranges.length !== 1 || !s.selection.main.empty) return false;
   const caret = s.selection.main.head;
   const { tokens } = read(s.doc);
+  if (tokens.some((t) => t.kind === 'table' && t.from <= caret && caret <= t.to)) return false;
   // Clean up an empty style after its last visible character is deleted.
   // Do not consume an enclosing link or its hidden destination.
   let last = tokens.find(
@@ -415,6 +625,7 @@ function protect(view: EditorView, dir: -1 | 1, interaction: Interaction | null)
   }
   const token = tokens.find(
     (t) =>
+      !['list', 'task', 'table', 'fence', 'embed', 'image'].includes(t.kind) &&
       t.kind !== 'frontmatter' &&
       t.kind !== 'escape' &&
       (t.hide.some((h) => (dir < 0 ? h.to === caret : h.from === caret)) ||
@@ -427,18 +638,26 @@ function protect(view: EditorView, dir: -1 | 1, interaction: Interaction | null)
     const dest =
       dir < 0 ? (caret === token.to ? token.end : token.from) : caret === token.from ? token.start : token.to;
     if (dest !== caret) view.dispatch({ selection: { anchor: dest }, userEvent: 'select.inkline' });
-  } else interaction.present({ pos: token.start, hit: [token], lock: true, tick: false });
+  } else interaction.present({ pos: token.start, hit: [token], lock: true });
   return true;
 }
 
 export default class Inkline extends Plugin {
   on = true;
+  widths!: PhotoWidths;
+  sections!: SectionStore;
   private status?: HTMLElement;
   async onload() {
     this.on = (await this.loadData())?.enabled !== false;
+    this.widths = new PhotoWidths(this.app);
+    this.sections = new SectionStore(this.app);
+    this.register(() => this.sections.flush());
+    this.registerEvent(this.app.vault.on('rename', (f, old) => this.sections.rename(old, f.path)));
+    this.registerEvent(this.app.vault.on('delete', f => this.sections.rename(f.path, '')));
+    this.addSettingTab(new SectionSettings(this));
     const interactions = ViewPlugin.define((v) => new Interaction(v, this));
     this.registerEditorExtension([
-      display(this.app, () => this.on),
+      display(this.app, () => this.on, this.widths, this.sections),
       interactions,
       Prec.highest(
         keymap.of([
@@ -448,6 +667,15 @@ export default class Inkline extends Plugin {
       ),
     ]);
     this.addCommand({ id: 'toggle', name: '开启或暂停行间', callback: () => this.toggle() });
+    for (const [mode, name] of [
+      ['tabs', '将当前章节显示为多标签'], ['map', '将当前章节显示为思维导图'],
+      ['time', '将当前列表显示为时间线'], ['plain', '恢复当前区域的原文视图'],
+    ] as const) {
+      this.addCommand({ id: 'section-' + mode, name, editorCheckCallback: (checking, editor) => {
+        const v = (editor as Editor & { cm?: EditorView }).cm;
+        return v?.plugin?.(interactions)?.sectionCommand(mode, checking) ?? false;
+      } });
+    }
     for (const type of ['auto', 'link', 'style'] as const) {
       this.addCommand({
         id: 'show-' + type,
@@ -482,5 +710,29 @@ export default class Inkline extends Plugin {
       new Notice('行间开关仅本次生效，设置保存失败。');
     }
     new Notice(this.on ? '行间已开启' : '行间已暂停');
+  }
+}
+
+class SectionSettings extends PluginSettingTab {
+  constructor(private readonly owner: Inkline) {
+    super(owner.app, owner);
+  }
+  display() {
+    this.containerEl.empty();
+    const store = this.owner.sections;
+    new Setting(this.containerEl)
+      .setName('时间线默认分隔符')
+      .setDesc('新时间线按首次匹配拆分标签和内容。空格参与匹配，默认是空格、竖线、空格。已有时间线可以单独设置。')
+      .addText(input => {
+        input.inputEl.maxLength = 20;
+        input.setValue(store.separator).onChange(v => store.setDefault(v));
+        input.inputEl.onblur = () => {
+          if (!validSeparator(input.getValue())) input.setValue(store.separator);
+        };
+      })
+      .addButton(b => b.setButtonText('恢复默认').onClick(() => {
+        store.setDefault(defaultSeparator);
+        this.display();
+      }));
   }
 }
