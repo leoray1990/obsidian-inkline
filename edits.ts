@@ -475,34 +475,56 @@ function editLink(s: string, t: Token, v: Values, linkOnly: boolean, inTable: bo
   return [replace(t, start + '[' + display + (size ? sep + size : '') + tail)];
 }
 
-/** A backslash-escaped pipe is cell content, including the alias separator in a wikilink. */
-function tableRows(source: string, t: Token) {
+/** Keep raw fields and the first field's document offset per line. An escaped
+ * pipe, including a wikilink alias separator, belongs to the field. */
+export function readTable(source: string, t: Token) {
   if (t.kind !== 'table') fail('请选择表格。');
-  const rows = text(source, t)
-    .split('\n')
-    .map((line) => {
-      const cells: string[] = [];
-      let start = 0;
-      for (let i = 0; i < line.length; i++) {
-        if (line[i] === '\\') {
-          i++;
-          continue;
-        }
-        if (line[i] !== '|') continue;
-        if (start !== 0 || line.slice(0, i).trim()) cells.push(line.slice(start, i));
-        start = i + 1;
+  // A table token in a quote starts after the first '>', but later lines
+  // still contain quote markers. Exclude only the enclosing quote levels.
+  const prefix = source.slice(source.lastIndexOf('\n', t.from - 1) + 1, t.from);
+  const depth = /^[ \t>]+$/.test(prefix) ? prefix.split('>').length - 1 : 0;
+  const container = depth ? new RegExp('^(?:[ \\t]*>){' + depth + '}[ \\t]?') : undefined;
+  const offsets: number[] = [];
+  let offset = t.from;
+  const lines = text(source, t).split('\n');
+  const rows = lines.map((raw, index) => {
+    const line = container && index ? raw.replace(container, '') : raw;
+    offsets.push(offset + raw.length - line.length + (line.match(/^\s*\|/)?.[0].length ?? 0));
+    offset += raw.length + 1;
+    if (container) lines[index] = line;
+    const cells: string[] = [];
+    let start = 0;
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === '\\') {
+        i++;
+        continue;
       }
-      if (line.slice(start).trim()) cells.push(line.slice(start));
-      return cells;
-    });
+      if (line[i] !== '|') continue;
+      if (start !== 0 || line.slice(0, i).trim()) cells.push(line.slice(start, i));
+      start = i + 1;
+    }
+    if (line.slice(start).trim()) cells.push(line.slice(start));
+    return cells;
+  });
   if (
     !rows[0].length ||
     rows.length < 2 ||
-    rows.some((row) => row.length !== rows[0].length) ||
+    rows[1].length !== rows[0].length ||
     !rows[1].every((s) => /^:?-+:?$/.test(s.trim()))
   )
     fail('请先检查表格的列数与分隔行。');
-  return rows;
+  const width = rows[0].length;
+  return {
+    rows, offsets, width, height: rows.length - 1,
+    standalone: container ? lines : undefined,
+    regular: !container && rows.every(row => row.length === width),
+  };
+}
+function tableRows(source: string, t: Token) {
+  const grid = readTable(source, t);
+  // Short rows render with empty cells, but structural edits still require a complete grid.
+  if (!grid.regular) fail('请先检查表格的列数与分隔行。');
+  return grid.rows;
 }
 export function tableData(source: string, t: Token) {
   return tableRows(source, t)

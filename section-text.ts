@@ -3,31 +3,34 @@ import { update } from './edits';
 
 /** The text shown in a node is a projection. Keep a short list of source
  * spans rather than allocating an offset table per character. */
-export function visibleText(source: string, tokens: Token[], span: Span) {
+export function visibleText(source: string, tokens: Token[], span: Span, replace?: (t: Token) => string | undefined) {
   let lo = 0, hi = tokens.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (tokens[mid].from < span.from) lo = mid + 1;
     else hi = mid;
   }
-  const hidden: Span[] = [], inline: Token[] = [];
+  const hidden: (Span & { insert?: string })[] = [], inline: Token[] = [];
   for (let i = lo; i < tokens.length && tokens[i].from < span.to; i++) {
     const t = tokens[i];
     if (t.to > span.to || t.kind === 'list' || t.kind === 'task' || t.kind === 'heading') continue;
-    if (['blockId', 'comment', 'html'].includes(t.kind)) hidden.push(t);
+    const insert = replace?.(t);
+    if (insert !== undefined) hidden.push({ from: t.from, to: t.to, insert });
+    else if (['blockId', 'comment', 'html'].includes(t.kind)) hidden.push(t);
     else {
       inline.push(t);
       hidden.push(...t.hide);
     }
   }
-  const parts: Span[] = [];
+  const parts: (Span & { insert?: string })[] = [];
   let at = span.from;
   for (const h of hidden.sort((a, b) => a.from - b.from)) {
     if (h.from > at) parts.push({ from: at, to: h.from });
+    if (h.from >= at && h.insert) parts.push(h);
     at = Math.max(at, h.to);
   }
   if (at < span.to || !hidden.length) parts.push({ from: at, to: span.to });
-  const label = parts.map(p => source.slice(p.from, p.to)).join('');
+  const label = parts.map(p => p.insert ?? source.slice(p.from, p.to)).join('');
   return { label, parts, inline };
 }
 

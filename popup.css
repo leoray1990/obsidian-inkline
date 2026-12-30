@@ -119,6 +119,56 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+.inkline-pop .inkline-table-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.inkline-pop .inkline-table-actions,
+.inkline-pop .inkline-copy-strip {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+}
+.inkline-pop .inkline-copy-strip {
+  gap: 4px;
+}
+.inkline-pop .inkline-copy-set {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
+  gap: 1px;
+  border-radius: 8px;
+  color: var(--inkline-accent);
+  background: var(--inkline-wash);
+}
+.inkline-pop .inkline-copy-title {
+  padding: 0 5px 0 8px;
+  color: var(--text-muted, #585669);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.theme-dark .inkline-pop .inkline-copy-title {
+  color: var(--text-normal, #f7f6ff);
+}
+.inkline-pop .inkline-copy-set .inkline-tool {
+  flex: 1 0 auto;
+  padding: 0 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.inkline-pop .inkline-copy-title ~ .inkline-tool {
+  flex-basis: max(40px, var(--inkline-hit));
+  min-inline-size: max(40px, var(--inkline-hit));
+}
+.inkline-pop .inkline-copy-set .inkline-tool:is(:hover, :focus-visible, :active) {
+  color: var(--inkline-accent);
+  background: var(--inkline-paper);
+  box-shadow: inset 0 0 0 1px var(--inkline-edge);
+}
 .inkline-pop .inkline-sep {
   width: 1px;
   height: 20px;

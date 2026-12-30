@@ -11,6 +11,11 @@ export interface Tool {
   run: () => void;
 }
 
+export interface CopyGroup {
+  title?: string;
+  buttons: Tool[];
+}
+
 export interface Field {
   key: string;
   label: string;
@@ -203,7 +208,7 @@ export class Popup {
     }
   }
 
-  tools(buttons: (Tool | null)[], menuTitle?: string): void {
+  tools(buttons: (Tool | null)[], menuTitle?: string, copies?: CopyGroup[]): void {
     if (this.closed || this.saving) return;
     this.clearAccessory();
     this.shade?.remove();
@@ -212,9 +217,27 @@ export class Popup {
     this.root.onkeydown = null;
     this.root.className = 'inkline-pop inkline-bar';
     this.root.setAttribute('role', menuTitle ? 'group' : 'toolbar');
-    this.root.setAttribute('aria-label', menuTitle || '格式工具');
+    this.root.setAttribute('aria-label', menuTitle || (copies ? '表格工具' : '格式工具'));
     this.root.removeAttribute('aria-modal');
-    const row = child(this.root, 'div', 'inkline-row');
+    let row = child(this.root, 'div', 'inkline-row');
+    if (copies) {
+      // One scroll container keeps every action reachable above a phone keyboard.
+      row.classList.add('inkline-table-tools');
+      const strip = child(row, 'div', 'inkline-copy-strip');
+      for (const group of copies) {
+        const set = child(strip, 'div', 'inkline-copy-set');
+        set.setAttribute('role', 'group');
+        set.setAttribute('aria-label', group.title || group.buttons[0].label);
+        if (group.title) child(set, 'span', 'inkline-copy-title', group.title);
+        for (const tool of group.buttons) {
+          const el = button(set, 'inkline-tool', tool.label, tool.run);
+          el.title = tool.label;
+          if (tool.icon) setIcon(el, tool.icon);
+          child(el, 'span', 'inkline-label', tool.text || tool.label);
+        }
+      }
+      if (buttons.length) row = child(row, 'div', 'inkline-table-actions');
+    }
     if (menuTitle) {
       this.root.classList.add('inkline-menu');
       child(row, 'div', 'inkline-menu-title', menuTitle).title = menuTitle;

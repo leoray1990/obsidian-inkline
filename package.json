@@ -1,6 +1,6 @@
 {
   "name": "inkline",
-  "version": "0.5.0",
+  "version": "0.5.2",
   "private": true,
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",

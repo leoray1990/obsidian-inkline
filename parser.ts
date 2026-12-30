@@ -43,6 +43,10 @@ function closing(text: string, mark: string, from: number) {
 }
 
 function obsidianInline(cx: InlineContext, next: number, pos: number): number {
+  // Every custom opener is ASCII. Let Lezer consume Chinese text directly,
+  // while delimiters, Unicode tag bodies and CJK emphasis edges still use
+  // their existing rules below.
+  if (next > 127) return -1;
   const { text, offset } = cx;
   const i = pos - offset,
     ch = text[i],

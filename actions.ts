@@ -1,9 +1,12 @@
 import { App, finishRenderMath, loadMermaid, Notice, Platform, renderMath } from 'obsidian';
 import { Edit, Kind, looks, names, Span, Token, blocks } from './model';
-import { addLink, batchTable, bodyText, calloutText, format, tableData, update } from './edits';
+import { addLink, batchTable, bodyText, calloutText, format, update } from './edits';
+import { tableGrid, tableText, type TableFormat } from './table-copy';
 import { Snapshot, colors, linkKinds } from './display';
-import { Popup, Tool, Field } from './popup';
+import { Popup, Tool, Field, type CopyGroup } from './popup';
 import { NotePicker } from './note-picker';
+import { imagePath, linkMarkdown, linkTitle, openTarget } from './link-target';
+import { copyImage } from './image-copy';
 import { parse } from './parser';
 import { ChangeSet } from '@codemirror/state';
 
@@ -16,7 +19,8 @@ export interface Target extends Snapshot {
   hit: Token[];
   cell?: { row: number; col: number };
   cells?: import('./model').Cell[];
-  photo?: (t: Token, more: () => void) => boolean;
+  photo?: (t: Token, more: () => void, copy: Tool) => boolean;
+  image?: (t: Token) => HTMLImageElement | undefined;
   views?: (token: Token) => Tool[];
   commit: (edits: Edit[], retain?: boolean) => void;
   win: Window;
@@ -76,31 +80,81 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
     c.commit(update(source, tokens, t, action, v), retain);
   const confirm = (title: string, hint: string, run: () => void, label = '确认移除') =>
     pop.form(title, [], run, { hint, confirm: label, danger: true });
-  const copy = (value: string) =>
-    button('复制', 'copy', () => {
+  const copy = (value: string | (() => string), label = '复制', icon = 'copy') =>
+    button(label, icon, () => {
       const clipboard = c.win.navigator.clipboard;
-      if (!clipboard) throw Error('当前设备未开放剪贴板。');
-      void clipboard.writeText(value).then(
-        () => new Notice('已复制'),
-        () => new Notice('无法访问剪贴板'),
-      );
-      pop.close();
+      const text = typeof value === 'function' ? value() : value;
+      const done = () => {
+        pop.close();
+        new Notice('已复制');
+      };
+      if (clipboard?.writeText) {
+        void clipboard.writeText(text).then(done, () => new Notice('无法访问剪贴板'));
+        return;
+      }
+      // Older WebViews may only expose the synchronous copy event. Supply
+      // plain text directly without focusing a textarea or changing selection.
+      const doc = c.win.document;
+      let copied = false;
+      const supply = (event: ClipboardEvent) => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.clipboardData) return;
+        event.clipboardData.setData('text/plain', text);
+        copied = true;
+      };
+      doc.addEventListener('copy', supply, true);
+      try {
+        if (doc.execCommand?.('copy') && copied) return done();
+      } finally {
+        doc.removeEventListener('copy', supply, true);
+      }
+      throw Error('当前设备未开放剪贴板。');
     });
   function open(t: Token) {
-    let dest = t.target || bodyText(source, t);
-    if (/^www\./i.test(dest)) dest = 'https://' + dest;
-    if (/^[^\s@:]+@[^\s@]+\.[^\s@]+$/.test(dest)) dest = 'mailto:' + dest;
-    if (/^(https?:\/\/|mailto:|obsidian:\/\/open\?)/i.test(dest)) {
-      c.win.open(dest, '_blank', 'noopener,noreferrer');
-      pop.close();
-      return;
-    }
-    if (/^[a-z][\w+.-]*:/i.test(dest)) throw Error('不支持直接打开这种地址。');
-    const file = dest.split('#')[0];
-    if (file && !c.app.metadataCache.getFirstLinkpathDest(file, c.path))
-      throw Error('找不到对应的笔记或附件。');
-    void c.app.workspace.openLinkText(dest, c.path);
-    pop.close();
+    void openTarget(c.app, c.path, t, c.win).then(
+      () => pop.close(),
+      error => new Notice(error instanceof Error ? error.message : '无法打开该文件。'),
+    );
+  }
+  function linkCopy(t: Token) {
+    const target = t.target || '';
+    const title = linkTitle(source, tokens, t);
+    const address = copy(target, '复制链接', 'link');
+    if (!title) return { ...address, icon: 'copy' };
+    return button('复制链接或标题', 'copy', () => pop.tools([
+      copy(title, '复制标题', 'type'),
+      address,
+      copy(() => linkMarkdown(c.app, c.path, source, t, title), '复制链接＋标题（MD）', 'file-code'),
+      button('返回', 'chevron-left', () => specific(t)),
+    ], '复制链接'));
+  }
+  function imageCopy(t: Token, extra: boolean) {
+    let writing = false;
+    const pixels = button('复制图片', 'image', () => {
+      if (writing) return;
+      writing = true;
+      void copyImage(c.app, c.path, t, c.win, c.image?.(t)).then(
+        () => { pop.close(); new Notice('图片已复制'); },
+        error => new Notice(error instanceof Error ? error.message : '图片复制失败。'),
+      ).finally(() => { writing = false; });
+    });
+    return button('图片复制选项', 'copy', () => {
+      const options = [pixels];
+      if (/^(?:https?:)?\/\//i.test(t.target || '')) {
+        options.push(copy(t.target!, '复制图片地址', 'link'));
+      } else if (!/^data:/i.test(t.target || '')) {
+        options.push(
+          copy(() => imagePath(c.app, c.path, t, 'relative'), '复制相对路径', 'folder'),
+          copy(() => imagePath(c.app, c.path, t, 'absolute'), '复制绝对路径', 'hard-drive'),
+        );
+      }
+      options.push(
+        copy(() => source.slice(t.from, t.to), '复制完整 Markdown', 'file-code'),
+        button('返回', 'chevron-left', () => specific(t, extra)),
+      );
+      pop.tools(options, '复制图片');
+    });
   }
   function add() {
     let r = range;
@@ -208,34 +262,48 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
     );
   }
   function table(t: Token) {
-    const values = tableData(source, t);
-    const cells = c.cells;
-    const cell = cells?.[0] ?? c.cell;
-    if (!cell || values[cell.row]?.[cell.col] === undefined) {
-      pop.tools([word('请选择具体单元格', () => pop.close())]);
+    const cells = c.cells?.length ? c.cells : c.cell ? [c.cell] : [];
+    const grid = tableGrid(source, t);
+    const formats: TableFormat[] = ['Markdown', 'TSV', 'CSV'];
+    const copies: CopyGroup[] = [];
+    function group(scope: '选区' | '整表') {
+      copies.push({
+        title: '复制' + scope,
+        buttons: formats.map(format => ({
+          ...copy(() => tableText(source, tokens, t, format, scope === '选区' ? cells : undefined),
+            '复制' + scope + '为 ' + format, ''),
+          text: format === 'Markdown' ? 'MD' : format,
+        })),
+      });
+    }
+    if (cells.some(({ row, col }) => !Number.isInteger(row) || !Number.isInteger(col) ||
+        row < 0 || col < 0 || row >= grid.height || col >= grid.width))
+      throw Error('请重新选择表格区域。');
+    if (cells.length === 1) {
+      const one = copy(() => tableText(source, tokens, t, 'text', cells), '复制单元格内容');
+      copies.push({ buttons: [{ ...one, text: '复制内容' }] });
+    } else if (cells.length && cells.length < grid.width * grid.height) group('选区');
+    group('整表');
+    const show = (buttons: Button[]) => pop.tools(buttons, undefined, copies);
+    if (!cells.length || !grid.regular) {
+      show([]);
       return;
     }
-    const { row, col } = cell;
+    const { row, col } = cells[0];
     const back = button('返回', 'chevron-left', () => table(t));
-    if (cells && cells.length > 1) {
+    if (cells.length > 1) {
       // Keep native drag selection intact. Alignment affects entire columns,
       // clearing is deliberately limited to the selected cells.
-      if (cells.some(({ row, col }) => values[row]?.[col] === undefined)) throw Error('请重新选择表格区域。');
       const cols = new Set(cells.map((cell) => cell.col)).size;
       // Show structural actions only when the whole row or column is selected.
       // A partial drag must never imply that adjacent cells can be removed.
-      const axis = cols === 1 && cells.length === values.length
+      const axis = cols === 1 && cells.length === grid.height
         ? '列'
-        : cells.length === values[0].length && cells.every((p) => p.row === cells[0].row)
+        : cells.length === grid.width && cells.every((p) => p.row === cells[0].row)
           ? '行'
           : undefined;
       const align = (op: 'left' | 'center' | 'right') => c.commit(batchTable(source, t, cells, op));
-      const text = cells
-        .map(({ row, col }, i) => (i === 0 ? '' : cells[i - 1].row === row ? '\t' : '\n') + values[row][col])
-        .join('');
-      pop.tools([
-        copy(text),
-        null,
+      show([
         button('整列左对齐（' + cols + ' 列）', 'align-left', () => align('left')),
         button('整列居中（' + cols + ' 列）', 'align-center', () => align('center')),
         button('整列右对齐（' + cols + ' 列）', 'align-right', () => align('right')),
@@ -260,7 +328,8 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
       doEdit(t, 'table', { op, row: String(row), col: String(col), ...(text === undefined ? {} : { text }) });
     }
     function editCell() {
-      const field = input('text', '第 ' + (row + 1) + ' 行 · 第 ' + (col + 1) + ' 列', values[row][col]);
+      const value = grid.rows[row ? row + 1 : 0][col].trim().replace(/\\\|/g, '|');
+      const field = input('text', '第 ' + (row + 1) + ' 行 · 第 ' + (col + 1) + ' 列', value);
       field.inlineStyle = (value, from, to, action) => {
         const edits = format(value, parse(value), { from, to }, action as Kind | 'clear');
         const changes = ChangeSet.of(edits, value.length);
@@ -296,7 +365,7 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
         ),
       ]);
     }
-    pop.tools([
+    show([
       button('编辑单元格', 'pencil', editCell),
       button('左对齐', 'align-left', () => apply('left')),
       button('居中', 'align-center', () => apply('center')),
@@ -333,7 +402,7 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
       const row: Button[] = [
         button('编辑' + name, 'link', () => linkPanel(t), true),
         openBtn,
-        copy(t.target || body),
+        linkCopy(t),
         null,
       ];
       if (kind !== 'url')
@@ -345,11 +414,13 @@ export function actions(pop: Popup, c: Target, initial?: 'link' | 'style') {
       return;
     }
     if (kind === 'image' || kind === 'embed') {
-      if (!extra && c.photo?.(t, () => specific(t, true))) return;
+      const copyTool = imageCopy(t, extra);
+      if (!extra && c.photo?.(t, () => specific(t, true), copyTool)) return;
       const tools: Button[] = [button('编辑' + name, 'pencil', () => linkPanel(t), true), openBtn];
       if (extra) tools.unshift(button('返回排版', 'chevron-left', () => specific(t)));
-      if (kind === 'image' || /\.(?:png|jpeg|jpg|svg|gif|webp|avif)(?:[?#]|$)/i.test(t.target || '')) {
+      if (kind === 'image' || /\.(?:png|jpe?g|svg|gif|webp|avif|bmp|heic|tiff?)(?:[?#]|$)/i.test(t.target || '')) {
         tools.push(
+          copyTool,
           button('调整宽度', 'move-horizontal', () =>
             btns(
               button('返回', 'chevron-left', () => specific(t)),

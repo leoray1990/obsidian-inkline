@@ -523,13 +523,17 @@ class Interaction {
     if (s.selection.ranges.length !== 1) return;
     if (!found && !initial) {
       // The explicit command works even if typing has dismissed the toolbar.
-      const cell = v.contentDOM
-        .querySelector<HTMLElement>('.cm-table-widget.has-focus .table-cell-wrapper .cm-editor')
-        ?.closest<HTMLElement>('td,th');
-      const widget = cell?.closest<HTMLElement>('.cm-table-widget');
-      const table = widget && near(read(doc).tokens, pos(v, widget)).find((t) => t.kind === 'table');
-      if (table && cell)
-        found = { pos: table.start, hit: [table], lock: true, node: cell, cell: pinnedCell(cell) };
+      const widget = v.contentDOM.querySelector<HTMLElement>('.cm-table-widget.has-focus,.ggt-lp.has-focus');
+      const table = widget?.querySelector<HTMLTableElement>('table');
+      if (widget && table && widget.closest('.cm-editor') === v.dom) {
+        const cell = table.querySelector('.table-cell-wrapper .cm-editor')?.closest<HTMLElement>('td,th');
+        const selection = selectedCells(table, cell);
+        const token = near(read(doc).tokens, pos(v, widget)).find(t => t.kind === 'table');
+        if (token && selection) {
+          const { first, cells } = selection;
+          found = { pos: token.start, hit: [token], lock: true, node: first, cell: cells[0], cells };
+        }
+      }
     }
     const data = read(doc),
       sel = s.selection.main;
@@ -660,11 +664,15 @@ class Interaction {
             });
             return row;
           },
-          photo: (t, more) => {
+          image: t => {
+            const node = pictureNodes(v, [t])[0] ?? el?.closest('.image-embed,.external-embed,.internal-embed');
+            return node?.querySelector('img') ?? undefined;
+          },
+          photo: (t, more, copy) => {
             const group = data.photos.find(g => g.images.includes(t));
             if (!group) return false;
             photoTools(pop, v, this.owner.widths, path, data.source, group, group.images.indexOf(t),
-              (edits, result) => commit(edits, false, result), more);
+              (edits, result) => commit(edits, false, result), more, copy);
             return true;
           },
           path,

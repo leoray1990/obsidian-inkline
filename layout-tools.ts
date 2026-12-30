@@ -100,7 +100,7 @@ function gesture(
 
 export function photoTools(
   pop: Popup, view: EditorView, widths: PhotoWidths, path: string, source: string,
-  g: Group, pick: number, commit: Commit, more: () => void,
+  g: Group, pick: number, commit: Commit, more: () => void, copy: Tool,
 ) {
   const doc = view.dom.ownerDocument;
   const win = doc.defaultView!;
@@ -272,7 +272,7 @@ export function photoTools(
     if (count > 1) tools.push(layout('并排', 'columns-3', 'row'));
     tools.push(layout('分行', 'rows-3', 'stack'), null);
     if (count > 1) tools.push(tool('排序', 'arrow-up-down', sort));
-    tools.push(tool('编辑', 'pencil', edit), tool('更多', 'ellipsis', () => pop.tools([
+    tools.push(tool('编辑', 'pencil', edit), copy, tool('更多', 'ellipsis', () => pop.tools([
       { label: '返回排版', icon: 'chevron-left', run: show },
       tool('兼容性预览', 'book-open', preview),
       tool('原图操作', 'image', more),

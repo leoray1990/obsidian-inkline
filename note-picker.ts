@@ -2,7 +2,7 @@ import type { App, TFile } from 'obsidian';
 
 const address = /^(?:[a-z][a-z\d+.-]*:\/\/|mailto:|tel:)/i;
 const host = /^(?:localhost(?=:\d+)|(?:\d{1,3}\.){3}\d{1,3}|(?:[\p{L}\d-]+\.)+(?:[a-z]{2,63}|xn--[a-z\d-]+|[\p{Script=Han}]{2,}))(?::\d+)?(?:[/?#]|$)/iu;
-const attachment = /\.(?:md|canvas|base|pdf|png|jpe?g|webp|avif|gif|bmp|svg|mp[34]|mov|wav|zip)(?:#|$)/i;
+const attachment = /\.(?:md|canvas|base|pdf|png|jpe?g|webp|avif|gif|bmp|svg|mp[34]|mov|wav|zip|txt|rtf|docx?|xlsx?|pptx?|csv|tsv|odt|ods|odp|key|numbers|pages|epub)(?:#|$)/i;
 
 /** Only an explicit URL is unambiguous. A vault note can itself be called
  * "Node.js", so an exact vault path wins over a bare domain name. */
@@ -11,6 +11,7 @@ export function linkTarget(input: string, exists: (path: string) => boolean) {
   const wrapped = /^\[\[([^\[\]|\r\n]+)(?:\|([^\[\]|\r\n]+))?\]\]$/.exec(value);
   if (wrapped) return { wiki: true, target: wrapped[1].trim(), alias: wrapped[2] };
   if (address.test(value)) return { wiki: false, target: value };
+  if (/^(?:file:\/|[a-z]:[\\/]|\/(?!\/))/i.test(value)) return { wiki: false, target: value };
   if (value.startsWith('//')) return { wiki: false, target: 'https:' + value };
   if (/^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/.test(value)) return { wiki: false, target: 'mailto:' + value };
   if (host.test(value) && !attachment.test(value.split('/')[0]) && !exists(value.split('#')[0]))
